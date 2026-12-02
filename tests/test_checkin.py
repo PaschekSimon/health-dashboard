@@ -125,3 +125,8 @@ def test_checkin_through_the_api(api_data, monkeypatch):  # noqa: F811
         for a in client.get("/annotations", params={"from": night, "to": night}).json():
             if a["kind"] == "checkin":
                 client.delete(f"/annotations/{a['id']}")
+
+
+def test_getting_sick_drops_without_temperature_or_breathing():
+    r = [x["key"] for x in checkin.rank_reasons(N - timedelta(days=3), amber(rhr=2.2), strain_before=6)]
+    assert r.index("getting_sick") > r.index("late_meal")

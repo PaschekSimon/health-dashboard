@@ -84,7 +84,7 @@ def rank_reasons(night, check, strain_before):
     score, why = {}, {}
 
     temp, br = z.get("skin_temp"), z.get("breathing")
-    score["getting_sick"] = 1.0 + 2 * _pos(temp) + 1.5 * _pos(br)
+    score["getting_sick"] = (1.0 if _pos(temp) or _pos(br) else 0.3) + 2 * _pos(temp) + 1.5 * _pos(br)
     bits = []
     if temp is not None and temp > 1:
         bits.append(f"skin temperature {d.get('skin_temp', 0):+.1f} °C")
