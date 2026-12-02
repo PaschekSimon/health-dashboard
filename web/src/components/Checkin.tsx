@@ -95,7 +95,7 @@ export function Checkin({ c }: { c: CheckinCard }) {
       ) : null}
       <div className="ci-row">
         <span className="ci-q">How do you feel?</span>
-        <div className="seg" role="radiogroup" aria-label="How do you feel">
+        <div className="seg ci-feel" role="radiogroup" aria-label="How do you feel">
           {FEEL.map((f, i) => (
             <button key={f} className={feel === i + 1 ? "on" : ""} title={f} onClick={() => setFeel(feel === i + 1 ? null : i + 1)}>{i + 1}</button>
           ))}
@@ -116,7 +116,7 @@ export function Checkin({ c }: { c: CheckinCard }) {
         </div>
       ) : null}
       {noteOpen ? (
-        <textarea className="ci-note" rows={2} placeholder="Anything else? Claude can turn this into events later."
+        <textarea className="ci-note" rows={2} placeholder="Anything else?"
           value={note} onChange={e => setNote(e.target.value)} />
       ) : null}
       <div className="ci-row ci-actions">
