@@ -12,6 +12,7 @@ import { fDay } from "../lib/format";
 import { Hint } from "./Hint";
 
 const FEEL = ["Awful", "Bad", "Okay", "Good", "Great"];
+const MAX_MARKERS = 3;
 
 export function Checkin({ c }: { c: CheckinCard }) {
   const ans = c.answer;
@@ -25,6 +26,7 @@ export function Checkin({ c }: { c: CheckinCard }) {
   const [noteOpen, setNoteOpen] = useState(!!ans?.note);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [allMarkers, setAllMarkers] = useState(false);
 
   if (c.mode === "recovered") {
     return (
@@ -35,14 +37,22 @@ export function Checkin({ c }: { c: CheckinCard }) {
     );
   }
 
+  // One tile per marker, the furthest off first (the API sorts them); past
+  // MAX_MARKERS the rest wait behind "+N more" so a bad night isn't a wall of numbers.
+  const shown = allMarkers ? c.markers : c.markers.slice(0, MAX_MARKERS);
+  const hidden = c.markers.length - shown.length;
   const markers = c.markers.length ? (
-    <span className="ci-markers">
-      {c.markers.map(m => (
+    <div className="ci-markers">
+      {shown.map(m => (
         <Hint key={m.key} text={`${m.label} is ${m.text ?? "off"} from your baseline (z ${m.z.toFixed(1)}; above 1.5 counts as off).`}>
-          {m.label} {m.text}
+          <span className={"ci-marker" + (m.z >= 2.5 ? " far" : "")}>
+            <span className="ci-m-label">{m.label}</span>
+            <span className="ci-m-val">{m.text ?? "off"}</span>
+          </span>
         </Hint>
       ))}
-    </span>
+      {hidden > 0 ? <button className="ci-marker more" onClick={() => setAllMarkers(true)}>+{hidden} more</button> : null}
+    </div>
   ) : null;
 
   const save = async (skip = false) => {
@@ -83,8 +93,10 @@ export function Checkin({ c }: { c: CheckinCard }) {
     <div className={"checkin" + (c.flag === "RED" ? " red" : c.flag === "AMBER" ? "" : " calm")}>
       <div className="ci-head">
         <b>{followup ? "Still feeling ill?" : c.flag === "RED" ? "Second rough night in a row" : "Rough night?"}</b>
-        {followup && c.ill_since ? <span className="note">ill since {fDay(c.ill_since)}</span> : markers}
+        {followup && c.ill_since ? <span className="note">ill since {fDay(c.ill_since)}</span>
+          : c.markers.length ? <span className="note">{c.markers.length === 1 ? "1 marker" : `${c.markers.length} markers`} off your baseline</span> : null}
       </div>
+      {followup ? null : markers}
       {followup ? (
         <div className="ci-row">
           <div className="seg" role="radiogroup" aria-label="Still ill">
