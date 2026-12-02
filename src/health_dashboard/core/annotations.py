@@ -206,6 +206,21 @@ def set_status(conn, ann_id, status):
     return get(conn, ann_id), changed
 
 
+def set_end(conn, ann_id, end):
+    """Move an annotation's end (None = a single day/night). Returns
+    (annotation, scores_changed)."""
+    old = get(conn, ann_id)
+    if old is None:
+        raise KeyError(ann_id)
+    end = _iso(end, "end", required=False)
+    if end and end[:10] < old["start"][:10]:
+        raise AnnotationError("end is before start")
+    conn.execute('UPDATE annotations SET "end" = ?, updated_at = ? WHERE id = ?', (end, _now(), ann_id))
+    conn.commit()
+    changed = changes_scores(old) and old["end"] != end
+    return get(conn, ann_id), changed
+
+
 def delete(conn, ann_id):
     """Delete one annotation. Returns (deleted annotation, scores_changed)."""
     old = get(conn, ann_id)

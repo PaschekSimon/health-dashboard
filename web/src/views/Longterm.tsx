@@ -11,7 +11,7 @@ import type { ChartConfig } from "../lib/charts.js";
 import { Chart } from "../components/Chart";
 import { Hint } from "../components/Hint";
 import { followRun, refresh } from "../sync";
-import { addDays, byKey, dateList, fClock, fDay, fitY, fMonth, fShort, n0, n1, n2, pick, sgn, shades, today, xDates } from "../lib/format";
+import { addDays, byKey, dateList, fClock, fDay, fitY, fMonth, fShort, isEvent, n0, n1, n2, pick, sgn, shades, today, xDates } from "../lib/format";
 import { rangeDates, useUi, type Ui } from "../ui";
 
 const HS: Record<string, string> = { vo2max: "VO2 max", rhr: "Resting HR", steps: "Steps", moderate: "Moderate activity", vigorous: "Vigorous activity",
@@ -29,7 +29,7 @@ export async function loadLongterm(args: string[], _q: URLSearchParams, ui: Ui) 
   if (args[0] === "healthspan") return <HsHistory lt={await get<LongtermResponse>("/longterm")} range={rangeDates(ui)} />;
   // annotation kinds come from the backend's fixed list
   const [lt, m] = await Promise.all([get<LongtermResponse>("/longterm"), get<Meta>("/meta").catch(() => null)]);
-  return <Longterm lt={lt} kinds={m?.annotation.kinds || ["note"]} />;
+  return <Longterm lt={lt} kinds={(m?.annotation.kinds || ["note"]).filter(k => isEvent({ kind: k }))} />;
 }
 
 function Longterm({ lt, kinds }: { lt: LongtermResponse; kinds: string[] }) {
@@ -119,7 +119,7 @@ function Longterm({ lt, kinds }: { lt: LongtermResponse; kinds: string[] }) {
         </Table><p className="note">Hover a value for the number of days behind it. Months with only a few days of data are less reliable.</p></section>
       <section><h2>Events</h2><p className="note">Context the watch can't know. Confirmed illness and alcohol nights are left out of your baselines (scores recompute automatically).</p>
         <Paged head={<tr><th>Kind</th><th>From</th><th>To</th><th>Status</th><th>Note</th><th /></tr>}
-          rows={lt.annotations.length ? lt.annotations.map(a => (
+          rows={lt.annotations.some(isEvent) ? lt.annotations.filter(isEvent).map(a => (
             <tr key={a.id}><td>{a.kind}</td><td>{fDay(a.start.slice(0, 10))}</td><td>{a.end ? fDay(a.end.slice(0, 10)) : ""}</td><td>{a.status}</td>
               <td style={{ whiteSpace: "normal" }}>{a.note || ""}</td>
               <td>{a.status !== "confirmed" ? <><button className="btn small" onClick={() => act("confirm", a.id)}>Confirm</button> </> : null}

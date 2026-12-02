@@ -7,6 +7,8 @@ For every night (keyed by wake date) it computes
     RED if the night before was AMBER too. Physiological signals are resting
     HR, HRV, non-REM HR, breathing rate and skin temperature; sleep duration
     and steps are shown for context but don't trigger flags.
+  * the difference from the baseline median per signal (d_<signal>), in
+    readable units, for the Dashboard's check-in card
   * HRV trend: 7-night rolling mean of ln RMSSD against a band of
     mean +/- 0.5 SD of the previous 30-60 eligible nights, and the 7-night
     coefficient of variation of ln RMSSD (only if >= 5 of 7 nights exist).
@@ -17,6 +19,7 @@ printed. Run:
 """
 
 import argparse
+import math
 import statistics
 from datetime import timedelta
 
@@ -27,6 +30,17 @@ FLAG_SIGNALS = ["rhr", "ln_rmssd", "nrem_hr", "breathing", "skin_temp"]
 LABELS = {"rhr": "RHR", "ln_rmssd": "HRV", "nrem_hr": "nREM", "breathing": "BR",
           "skin_temp": "Temp", "sleep_min": "Sleep", "steps": "Steps"}
 HRV_BAND_MIN, HRV_BAND_MAX = 30, 60
+
+
+def to_delta(key, x, med):
+    """The night's value minus its baseline median in the units people read:
+    bpm, breaths/min, degrees C, minutes, steps; HRV as a percentage (the
+    baseline works on ln RMSSD, so exp(difference) - 1)."""
+    if x is None or med is None:
+        return None
+    if key == "ln_rmssd":
+        return 100 * (math.exp(x - med) - 1)
+    return x - med
 
 
 def flag_for(z):
@@ -65,9 +79,10 @@ def run(ctx):
     for night in nights:
         if night < ctx.analysis_start:
             continue
-        z, n_base = {}, 0
+        z, delta, n_base = {}, {}, 0
         for key in bl.SIGNALS:
-            z[key], _, n = bl.robust_z(ctx, nights, night, key)
+            z[key], med, n = bl.robust_z(ctx, nights, night, key)
+            delta[key] = to_delta(key, nights[night].get(key), med)
             n_base = max(n_base, n)
         flag = flag_for(z)
         if flag == "AMBER" and prev_flag in ("AMBER", "RED"):
@@ -80,6 +95,7 @@ def run(ctx):
         if mean7 is not None and lo is not None:
             status = "below" if mean7 < lo else "above" if mean7 > hi else "within"
         rows.append({"night": night.isoformat(), **{f"z_{k}": z[k] for k in bl.SIGNALS},
+                     **{f"d_{k}": delta[k] for k in bl.SIGNALS},
                      "flag": flag, "baseline_n": n_base, "provisional": int(n_base < bl.BASELINE_MIN_NIGHTS),
                      "excluded_event": int(ctx.is_excluded(night)),
                      "hrv_ln": nights[night].get("ln_rmssd"), "hrv7_mean": mean7, "hrv_band_lo": lo,

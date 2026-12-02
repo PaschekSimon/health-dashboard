@@ -224,6 +224,37 @@ a.card:active { transform: scale(0.99); }
 .warn.amber { background: var(--amber-bg); color: var(--amber-ink); }
 .warn a { font-weight: 500; }
 
+/* morning check-in: replaces the warning on a flagged night */
+.checkin { display: flex; flex-direction: column; gap: 14px; padding: 20px 24px; margin-bottom: calc(var(--gap) + 8px);
+  background: var(--surface); border-radius: var(--r-core); box-shadow: var(--ambient), inset 0 0 0 1px var(--amber-ink); }
+.checkin.red { box-shadow: var(--ambient), inset 0 0 0 1px var(--red); }
+.checkin.calm { box-shadow: var(--ambient); }
+.checkin.done { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 24px; box-shadow: var(--ambient); }
+.ci-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.ci-head b { font-size: 17px; font-weight: 600; }
+.ci-markers { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.ci-marker { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 96px; height: 100%; box-sizing: border-box; padding: 8px 14px;
+  border: 0; border-radius: 14px; font: inherit; color: var(--fg); text-align: left;
+  background: color-mix(in srgb, var(--amber-ink) 10%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-ink) 40%, transparent); }
+.ci-marker.far { background: color-mix(in srgb, var(--red) 12%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 45%, transparent); }
+.ci-m-label { font-size: 12px; color: var(--muted); }
+.ci-m-val { font-size: 17px; font-weight: 600; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.ci-marker.far .ci-m-val { color: var(--red); }
+.ci-marker.more { min-width: 0; justify-content: center; font-size: 13px; color: var(--muted); cursor: pointer; background: var(--raised); box-shadow: inset 0 0 0 1px var(--control); }
+.ci-marker.more:hover { color: var(--fg); }
+.ci-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ci-q { font-size: 14px; min-width: 140px; }
+.ci-feel button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 0 12px; line-height: 1; font-variant-numeric: tabular-nums; }
+.ci-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; font: inherit; font-size: 13px; color: var(--fg); cursor: pointer;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--control); transition: transform .3s var(--spring); }
+.chip:hover { box-shadow: inset 0 0 0 1px var(--fg); }
+.chip:active { transform: scale(0.97); }
+.chip.on { background: var(--primary); color: var(--on-primary); box-shadow: none; }
+.ci-note { width: 100%; box-sizing: border-box; padding: 10px 14px; border: 0; border-radius: 14px; font: inherit; font-size: 14px; resize: vertical;
+  color: var(--fg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--control); }
+.checkin .note.err { color: var(--red); }
+
 .meter { height: 8px; background: var(--active); border-radius: 999px; position: relative; margin: 16px 0 14px; overflow: hidden; }
 .meter i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--fg); border-radius: 999px; }
 .meter b { position: absolute; top: 0; bottom: 0; background: var(--band); }

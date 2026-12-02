@@ -410,6 +410,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/checkin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Checkin
+         * @description Answer (or change) the morning check-in for a night.
+         */
+        post: operations["post_checkin_checkin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -601,6 +621,102 @@ export interface components {
             /** Tables */
             tables: components["schemas"]["TableInfo"][];
         };
+        /**
+         * Checkin
+         * @description The Dashboard's morning check-in for one night (see core/checkin.py).
+         */
+        Checkin: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "ask" | "followup" | "answered" | "recovered";
+            /** Night */
+            night: string;
+            /** Flag */
+            flag: string | null;
+            /**
+             * Markers
+             * @description signals that are off, worst first
+             */
+            markers: components["schemas"]["CheckinMarker"][];
+            /**
+             * Reasons
+             * @description modes ask and answered: reasons, likeliest first
+             */
+            reasons: components["schemas"]["CheckinReason"][];
+            /** @description mode answered: the saved check-in */
+            answer: components["schemas"]["Annotation"] | null;
+            /**
+             * Ill Since
+             * @description mode followup: first night of the illness
+             */
+            ill_since: string | null;
+            /**
+             * Flagged Nights
+             * @description mode recovered: flagged nights in a row before
+             */
+            flagged_nights: number | null;
+        };
+        /** CheckinChange */
+        CheckinChange: {
+            checkin: components["schemas"]["Checkin"] | null;
+            /** @description the recompute job started by this answer, if any */
+            recompute: components["schemas"]["SyncRun"] | null;
+        };
+        /** CheckinIn */
+        CheckinIn: {
+            /**
+             * Night
+             * Format: date
+             */
+            night: string;
+            /** Feel */
+            feel?: number | null;
+            /** Reasons */
+            reasons?: string[];
+            /** Note */
+            note?: string | null;
+            /**
+             * Still Ill
+             * @description answer to the follow-up after a night logged as illness
+             */
+            still_ill?: boolean | null;
+        };
+        /** CheckinMarker */
+        CheckinMarker: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Z
+             * @description robust z, positive = worse than baseline
+             */
+            z: number;
+            /**
+             * Delta
+             * @description difference from the baseline median (HRV in %)
+             */
+            delta: number | null;
+            /**
+             * Text
+             * @description delta with its unit, e.g. '+6 bpm'
+             */
+            text: string | null;
+        };
+        /** CheckinReason */
+        CheckinReason: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Why
+             * @description why it sits at this place in the list
+             */
+            why: string;
+        };
         /** DailyActivity */
         DailyActivity: {
             /** Steps */
@@ -647,6 +763,8 @@ export interface components {
             daily_check: components["schemas"]["DailyCheck"] | null;
             /** Annotations */
             annotations: components["schemas"]["Annotation"][];
+            /** @description the morning check-in card, if there is one */
+            checkin: components["schemas"]["Checkin"] | null;
         };
         /** DashboardSleep */
         DashboardSleep: {
@@ -2716,6 +2834,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnnotationChange"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_checkin_checkin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckinIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckinChange"];
                 };
             };
             /** @description Validation Error */

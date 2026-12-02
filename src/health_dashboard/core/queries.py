@@ -15,7 +15,7 @@ from ..config import get_paths
 from ..naps import is_nap, local_start
 from ..settings import load_settings
 from . import annotations as ann
-from . import jobs, zones
+from . import checkin, jobs, zones
 
 # Strain target by Recovery band. Direction from HRV-guided training studies
 # (Kiviniemi 2007, Vesterinen 2016, Javaloyes 2019: hard when recovered, low
@@ -328,7 +328,15 @@ def run_detail(db, run_id):
 
 # ----------------------------------------------------------- dashboard ----
 
-def strain_target(recovery_band):
+# Logged illness overrides the band: easy-not-rest holds for low recovery, not
+# for being ill. Light (WHOOP 0-9) and below, i.e. walking, no training.
+ILL_TARGET = {"low": 0.0, "high": 8.0, "label": "rest (you logged illness)",
+              "basis": "illness logged for this night; rest until the symptoms are gone"}
+
+
+def strain_target(recovery_band, ill=False):
+    if ill:
+        return dict(ILL_TARGET)
     t = STRAIN_TARGET.get(recovery_band)
     if not t:
         return None
@@ -361,7 +369,7 @@ def dashboard(db, day=None):
         "date": ds,
         "recovery": _round(rec),
         "sleep": {"night": ds, "google": sleep_g, "performance": sleep_p, "naps": naps(db, ds, ds)},
-        "strain": {"today": _round(strain), "target": strain_target(band)},
+        "strain": {"today": _round(strain), "target": strain_target(band, checkin.ill_on(db.a, d))},
         "steps": watch_steps["n"] if watch_steps and watch_steps["n"] is not None else (act or {}).get("steps"),
         "google_daily_activity": act,
         "running_week": {
@@ -372,7 +380,21 @@ def dashboard(db, day=None):
                         "z": {k[2:]: round(v, 2) for k, v in check.items() if k.startswith("z_") and v is not None},
                         "excluded_event": check["excluded_event"]} if check else None,
         "annotations": [a for a in ann.list_(db.a, ds, ds) if a["status"] != "rejected"],
+        "checkin": checkin_card(db, d, check),
     }
+
+
+def checkin_card(db, d, check=None):
+    """The morning check-in card for night `d` (see core/checkin.py)."""
+    ds, prev = d.isoformat(), (d - timedelta(days=1)).isoformat()
+    if check is None:
+        check = _one(db.h, "SELECT * FROM analysis_daily WHERE night = ?", (ds,))
+    rows = _all(db.h, "SELECT night, flag FROM analysis_daily WHERE night BETWEEN ? AND ?",
+                ((d - timedelta(days=30)).isoformat(), prev))
+    flags = {r["night"]: r["flag"] for r in rows}
+    before = _one(db.h, "SELECT strain FROM score_strain_daily WHERE date = ?", (prev,))
+    return checkin.card(db.a, d, check, before and before["strain"],
+                        checkin.flagged_run_before(flags, d))
 
 
 # --------------------------------------------------------------- trend ----

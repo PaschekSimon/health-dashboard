@@ -106,8 +106,11 @@ export function fitY(vals: N[], week: boolean): { min: number; max: number; tick
 
 export interface Shade { from: string; to: string; label: string }
 
+// check-ins are annotations too, but answers, not events: kept off charts and event lists
+export const isEvent = (a: { kind: string }) => a.kind !== "checkin";
+
 export function shades(annotations: Annotation[] | undefined): Shade[] {
-  return (annotations || []).filter(a => a.status !== "rejected").map(a => {
+  return (annotations || []).filter(a => a.status !== "rejected" && isEvent(a)).map(a => {
     let from = a.start.slice(0, 10), to = (a.end || a.start).slice(0, 10);
     if (a.target && /^(night|day):/.test(a.target)) from = to = a.target.split(":")[1].slice(0, 10);
     else if (a.excludes_nights) [from, to] = a.excludes_nights;  // alcohol without target: the night after

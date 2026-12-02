@@ -23,7 +23,7 @@ answer includes the annotations touching it (`annotations`, and `annotation_ids`
 | POST | `/sync` `{"reason": "open"\|"button"}` | start a sync job, returns its row (`id`, `status`) |
 | GET | `/sync/{id}` | job status and steps (`running`, `ok`, `partial`, `failed`, `skipped`, `busy`, `interrupted`) |
 | GET | `/status` | last successful sync, newest data per table, health_sync watermarks, sync running?, last 5 runs |
-| GET | `/dashboard?date=` | Recovery %, last night's sleep + Sleep Performance, Strain + target, steps, this week's running (with `easy_pct`), daily-check warning |
+| GET | `/dashboard?date=` | Recovery %, last night's sleep + Sleep Performance, Strain + target, steps, this week's running (with `easy_pct`), daily-check warning, the morning check-in card (`checkin`) |
 | GET | `/recovery?from=&to=` | daily Recovery with z-scores and the daily-check flag (default: last 30 days) |
 | GET | `/sleep?from=&to=` | Google's sleep summary (main sleep only) + Sleep Performance per night, and the naps in the range |
 | GET | `/runs?from=&to=` | runs from `analysis_workouts` (+ Strain) and a `running` summary (runs, km, minutes, TRIMP, `easy_pct`); `&all_types=true` for every workout |
@@ -43,6 +43,7 @@ answer includes the annotations touching it (`annotations`, and `annotation_ids`
 | POST | `/annotations/{id}/confirm` | set confirmed |
 | POST | `/annotations/{id}/reject` | set rejected |
 | DELETE | `/annotations/{id}` | delete |
+| POST | `/checkin` `{"night", "feel": 1-5, "reasons": [...], "note", "still_ill"}` | answer or change the morning check-in for a night; returns the new card and a recompute job if the answer changed scores |
 
 Creating, confirming, rejecting or deleting a **confirmed alcohol or illness**
 annotation starts a recompute (the four analysis scripts); the response carries
@@ -91,7 +92,7 @@ same numbers.
 ## Annotations
 
 Table `annotations` in health.db: kind (alcohol, illness, injury, travel,
-late_meal, stress, run_intent, post_run_protocol, bad_sleep_env, note), start,
+late_meal, stress, run_intent, post_run_protocol, bad_sleep_env, note, checkin), start,
 end, target (`night:YYYY-MM-DD` = wake date, `day:YYYY-MM-DD`, `workout:<id>`),
 attrs (JSON), status (suggested / confirmed / rejected), source (you / ai /
 strava / import), confidence, raw_text, note, created_at, updated_at.
@@ -100,6 +101,28 @@ Only confirmed ones change numbers, and only kinds listed in
 `src/health_dashboard/analysis/annotation_effects.py` `EFFECTS` (now: illness = every night in the range,
 alcohol = the night after the drinking evening). Adding a kind's effect is one
 entry there.
+
+## Morning check-in
+
+On a night the daily check flags AMBER or RED, the Dashboard shows a check-in
+card instead of the warning ([core/checkin.py](../src/health_dashboard/core/checkin.py)):
+the markers that are off (difference from the baseline median, columns `d_*`
+in `analysis_daily`), "How do you feel?" 1-5, and reasons ordered by what the
+night's numbers suggest (skin temperature and breathing up: "Getting sick"
+first; Strain the day before ≥ 14: "Hard training" first; and so on). The
+order is plain rules, and every reason is always offered.
+
+An answer is saved as one `checkin` annotation (`attrs`: `feel`, `reasons`,
+`created`; the free-text `note`) plus one confirmed user annotation per reason
+that has a kind: Getting sick → `illness` (that night), Drank → `alcohol`,
+Late meal → `late_meal`, Slept badly → `bad_sleep_env`, Stressed → `stress`,
+Travel → `travel`. Hard training and "Nothing I know of" are kept in the
+check-in only. Changing an answer removes what the old one created.
+
+The day after an illness night the card asks "Still feeling ill?": yes
+extends the illness period to that night, no ends it. While a night is logged
+as illness the Strain target is 0-8 "rest". The first OK night after flagged
+ones shows "Back inside your baseline". The feel rating changes no score.
 
 ## MCP server "health-app"
 

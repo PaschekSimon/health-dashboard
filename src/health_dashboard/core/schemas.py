@@ -423,6 +423,37 @@ class DailyCheck(Model):
     excluded_event: Num | None = None
 
 
+class CheckinMarker(Model):
+    key: str
+    label: str
+    z: float = Field(description="robust z, positive = worse than baseline")
+    delta: float | None = Field(None, description="difference from the baseline median (HRV in %)")
+    text: str | None = Field(None, description="delta with its unit, e.g. '+6 bpm'")
+
+
+class CheckinReason(Model):
+    key: str
+    label: str
+    why: str = Field(description="why it sits at this place in the list")
+
+
+class Checkin(Model):
+    """The Dashboard's morning check-in for one night (see core/checkin.py)."""
+    mode: Literal["ask", "followup", "answered", "recovered"]
+    night: str
+    flag: str | None = None
+    markers: list[CheckinMarker] = Field(description="signals that are off, worst first")
+    reasons: list[CheckinReason] = Field(description="modes ask and answered: reasons, likeliest first")
+    answer: Annotation | None = Field(None, description="mode answered: the saved check-in")
+    ill_since: str | None = Field(None, description="mode followup: first night of the illness")
+    flagged_nights: int | None = Field(None, description="mode recovered: flagged nights in a row before")
+
+
+class CheckinChange(Model):
+    checkin: Checkin | None = None
+    recompute: SyncRun | None = Field(None, description="the recompute job started by this answer, if any")
+
+
 class Dashboard(Model):
     date: str
     recovery: RecoveryScore | None = None
@@ -433,6 +464,7 @@ class Dashboard(Model):
     running_week: RunningWeek
     daily_check: DailyCheck | None = None
     annotations: list[Annotation]
+    checkin: Checkin | None = Field(None, description="the morning check-in card, if there is one")
 
 
 # --------------------------------------------------------------- trend ----
