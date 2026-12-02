@@ -44,6 +44,9 @@ answer includes the annotations touching it (`annotations`, and `annotation_ids`
 | POST | `/annotations/{id}/reject` | set rejected |
 | DELETE | `/annotations/{id}` | delete |
 | POST | `/checkin` `{"night", "feel": 1-5, "reasons": [...], "note", "still_ill"}` | answer or change the morning check-in for a night; returns the new card and a recompute job if the answer changed scores |
+| GET | `/push/key` | VAPID public key for `PushManager.subscribe`, number of subscribed devices |
+| POST | `/push/subscribe`, `/push/unsubscribe` | a browser's `PushSubscription` JSON |
+| POST | `/push/test` | send a test notification to every subscribed device |
 
 Creating, confirming, rejecting or deleting a **confirmed alcohol or illness**
 annotation starts a recompute (the four analysis scripts); the response carries
@@ -123,6 +126,25 @@ The day after an illness night the card asks "Still feeling ill?": yes
 extends the illness period to that night, no ends it. While a night is logged
 as illness the Strain target is 0-8 "rest". The first OK night after flagged
 ones shows "Back inside your baseline". The feel rating changes no score.
+
+### Morning push
+
+`health morning` ([push.py](../src/health_dashboard/push.py)) sends one
+notification on a morning whose card asks something (mode `ask` or
+`followup`); tapping it opens the Dashboard. Run it hourly in the morning from
+a scheduled task, e.g. on Windows:
+
+```
+schtasks /Create /TN "Health Morning Check-in" /SC HOURLY /ST 07:00 /DU 05:00 /TR "<repo>\.venv\Scripts\health.exe morning"
+```
+
+Each run stops once today's push went out (table `push_sent`). While last
+night's sleep isn't in the daily cache yet it starts a sync (reason
+`morning`) and waits for it; if the night is still missing, the next run tries
+again, so the push follows the watch's sync of your night. Subscribe a browser
+on the Long-term tab ("Morning check-in"); that needs HTTPS (e.g. `tailscale
+serve`) or localhost. The VAPID key pair lives in `data/push_vapid.pem`.
+`health morning --test` sends a test, `--dry-run` prints what it would send.
 
 ## MCP server "health-app"
 

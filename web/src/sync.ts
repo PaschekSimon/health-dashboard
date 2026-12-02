@@ -42,7 +42,7 @@ function paintIdle() {
   const newest = status.newest_data?.health_db?.hr_samples;
   let text = `Synced ${ago(status.last_successful_sync)}`, cls: SyncView["cls"] = "";
   let title = `Last successful sync: ${status.last_successful_sync || "never"}\nNewest heart-rate sample: ${newest || "–"}\nNewest Google sleep: ${status.newest_data?.mcp_cache?.sleep || "–"}`;
-  const bad = (status.recent_runs || []).find(r => ["sync", "open", "button", "mcp"].includes(r.reason) && !["skipped", "busy"].includes(r.status));
+  const bad = (status.recent_runs || []).find(r => ["sync", "open", "button", "mcp", "morning"].includes(r.reason) && !["skipped", "busy"].includes(r.status));
   if (bad && ["failed", "partial", "interrupted"].includes(bad.status) &&
       (!status.last_successful_sync || (bad.finished || "") > status.last_successful_sync)) {
     cls = "err";
