@@ -14,6 +14,15 @@ import { Hint } from "./Hint";
 const FEEL = ["Awful", "Bad", "Okay", "Good", "Great"];
 const MAX_MARKERS = 3;
 
+// "HRV is 42% lower than your baseline." (sleep reads shorter/longer)
+function markerHint(m: CheckinCard["markers"][number]) {
+  if (!m.text || m.delta == null) return `${m.label} is off from your baseline.`;
+  const amount = m.text.replace(/^[+−-]\s*/, "");
+  const sleep = m.key.startsWith("sleep");
+  const word = m.delta < 0 ? (sleep ? "shorter" : "lower") : (sleep ? "longer" : "higher");
+  return `${m.label} is ${amount} ${word} than your baseline.`;
+}
+
 export function Checkin({ c }: { c: CheckinCard }) {
   const ans = c.answer;
   const prevReasons = ((ans?.attrs.reasons as string[] | undefined) ?? []);
@@ -44,7 +53,7 @@ export function Checkin({ c }: { c: CheckinCard }) {
   const markers = c.markers.length ? (
     <div className="ci-markers">
       {shown.map(m => (
-        <Hint key={m.key} text={`${m.label} is ${m.text ?? "off"} compared with your usual nights${m.z >= 2.5 ? ", far outside your normal range" : ", outside your normal range"}.`}>
+        <Hint key={m.key} text={markerHint(m)}>
           <span className={"ci-marker" + (m.z >= 2.5 ? " far" : "")}>
             <span className="ci-m-label">{m.label}</span>
             <span className="ci-m-val">{m.text ?? "off"}</span>
