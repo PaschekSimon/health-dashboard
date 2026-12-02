@@ -92,7 +92,7 @@ export function App() {
     return () => document.removeEventListener("keydown", esc);
   }, [menuOpen]);
 
-  const title = (TABS.find(([k]) => k === tab) || ["", tab === "data" ? "Data" : "Dashboard"])[1];
+  const title = (TABS.find(([k]) => k === tab) || ["", "Dashboard"])[1];
   return (
     <>
       <header className="island-wrap">
@@ -146,8 +146,6 @@ function Tabs({ tab }: { tab: string }) {
     <nav id="tabs" aria-label="Sections" ref={nav} className={ready ? "ready" : undefined}>
       <span className="ind" aria-hidden="true" ref={ind} />
       {TABS.map(([k, l], i) => link(k, l, i))}
-      <span className="sep" aria-hidden="true" />
-      {link("data", "Data", TABS.length, "Every table, raw")}
     </nav>
   );
 }

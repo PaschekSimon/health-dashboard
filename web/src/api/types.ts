@@ -40,7 +40,4 @@ export type TrainingResponse = S["Training"];
 export type LongtermResponse = S["LongTerm"];
 export type Ecg = S["Ecg"];
 
-export type Catalog = S["Catalog"];
-export type TablePage = S["TableRows"];
-
 export type AnnotationResult = S["AnnotationChange"];

@@ -5,7 +5,7 @@ import react from "@vitejs/plugin-react";
 // the build doesn't depend on that prefix.
 
 const API = ["/status", "/sync", "/dashboard", "/recovery", "/sleep", "/runs", "/trend", "/explain", "/activity",
-  "/day", "/training", "/workout-series", "/longterm", "/ecg", "/data", "/annotations", "/meta", "/openapi.json"];
+  "/day", "/training", "/workout-series", "/longterm", "/ecg", "/annotations", "/meta", "/openapi.json"];
 
 export default defineConfig({
   base: "./",

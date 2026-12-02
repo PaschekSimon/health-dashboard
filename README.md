@@ -18,7 +18,6 @@ SQLite file, the API listens on `127.0.0.1` only, and nothing is uploaded anywhe
 - **Training**: daily Strain, fitness / fatigue / form, every workout. A run
   shows pace, HR and cadence over time, HR zones, km splits and the GPS route.
 - **Long-term**: Healthspan age, VO2 max, weight, monthly averages, ECGs, events.
-- **Data**: every table in the database, paged, with CSV export.
 
 How the scores are built: [docs/scores.md](docs/scores.md).
 
