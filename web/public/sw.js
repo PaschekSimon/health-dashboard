@@ -1,8 +1,10 @@
 // Service worker: only for the morning check-in push (no offline cache).
 // The backend (push.py) sends {title, body, url, tag}; a tap opens the app.
-// No `icon`: Android already shows the app icon on the left, an icon would add
-// a second copy on the right. `badge` is the status-bar icon: a white alpha
-// mask (a full-colour icon there shows up as a white square).
+// Android already shows the app icon on the left. Chrome always fills the big
+// icon on the right: with the app icon it's a second logo, with no `icon` at
+// all it draws a grey letter tile, so `icon` is a fully transparent image.
+// `badge` is the status-bar icon: a white alpha mask (a full-colour icon there
+// shows up as a white square).
 
 // Take over right away, so a changed worker doesn't wait for every tab to close.
 self.addEventListener("install", () => self.skipWaiting());
@@ -13,7 +15,7 @@ self.addEventListener("push", e => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || "Health", {
     body: d.body || "", tag: d.tag || "checkin", data: { url: d.url || "/app/#/dashboard" },
-    badge: "/app/icons/badge-96.png",
+    icon: "/app/icons/blank-96.png", badge: "/app/icons/badge-96.png",
   }));
 });
 
