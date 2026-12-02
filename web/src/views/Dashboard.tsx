@@ -4,8 +4,9 @@
 import { get, prefetch } from "../api/client";
 import type { DashboardResponse } from "../api/types";
 import { Kv, Ring } from "../components/bits";
+import { Checkin } from "../components/Checkin";
 import { Hint } from "../components/Hint";
-import { STEP_GOAL, addDays, fClock, fDay, fHM, n0, n1, pct, today } from "../lib/format";
+import { STEP_GOAL, addDays, fClock, fDay, fHM, isEvent, n0, n1, pct, today } from "../lib/format";
 
 const ZN: Record<string, string> = { rhr: "resting HR", ln_rmssd: "HRV", nrem_hr: "non-REM HR", breathing: "breathing rate",
   skin_temp: "skin temperature", sleep_min: "sleep time", steps: "steps" };
@@ -126,10 +127,10 @@ function Dashboard({ d, dash }: { d: string; dash: DashboardResponse }) {
             onClick={() => { location.hash = "#/dashboard"; }}>Today</button>
         </div>
       </div>
-      {warn}
+      {dash.checkin ? <Checkin key={`${dash.checkin.night}-${dash.checkin.mode}-${dash.checkin.answer?.id ?? ""}`} c={dash.checkin} /> : warn}
       <div className="dash">{recCard}{sleepCard}{strainCard}{stepsCard}{runCard}</div>
-      {dash.annotations.length ? (
-        <div className="note events-note">Events: {dash.annotations.map(a => `${a.kind}${a.note ? " · " + a.note : ""}`).join("; ")}</div>
+      {dash.annotations.some(isEvent) ? (
+        <div className="note events-note">Events: {dash.annotations.filter(isEvent).map(a => `${a.kind}${a.note ? " · " + a.note : ""}`).join("; ")}</div>
       ) : null}
     </>
   );

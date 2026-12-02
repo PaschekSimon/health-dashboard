@@ -119,7 +119,10 @@ def list_annotations(date_from: str, date_to: str, kind: str | None = None) -> l
     """Annotations (context the watch doesn't have) touching a date range,
     optionally of one kind. Each has status suggested/confirmed/rejected; only
     confirmed illness/alcohol ones are excluded from baselines
-    (`excludes_nights` shows which nights)."""
+    (`excludes_nights` shows which nights). Kind `checkin` holds the answers
+    to the Dashboard's morning check-in: attrs.feel (1-5, how the user felt),
+    attrs.reasons, and a free-text `note` you can turn into suggested
+    annotations."""
     conn = ann.connect()
     try:
         return ann.list_(conn, date_from, date_to, kind)

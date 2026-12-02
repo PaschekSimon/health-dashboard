@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .config import get_paths
 from .core import annotations as ann
-from .core import explore, jobs, meta, queries
+from .core import checkin, explore, jobs, meta, queries
 from .core import schemas as S
 
 # Windows' registry doesn't always know these, and Chrome wants the right type
@@ -366,6 +366,32 @@ def delete_annotation(ann_id: int):
     finally:
         conn.close()
     return _with_recompute(a, changed)
+
+
+# ------------------------------------------------------------- check-in ----
+
+class CheckinIn(BaseModel):
+    night: date
+    feel: int | None = Field(None, ge=1, le=5)
+    reasons: list[str] = Field(default_factory=list)
+    note: str | None = None
+    still_ill: bool | None = Field(None, description="answer to the follow-up after a night logged as illness")
+
+
+@app.post("/checkin", response_model=S.CheckinChange)
+def post_checkin(body: CheckinIn):
+    """Answer (or change) the morning check-in for a night."""
+    conn = ann.connect()
+    try:
+        _, changed = checkin.answer(conn, body.night, body.feel, body.reasons, body.note, body.still_ill)
+    except ann.AnnotationError as e:
+        _bad(e)
+    finally:
+        conn.close()
+    recompute = jobs.start_recompute(origin="api") if changed else None
+    with _db() as db:
+        card = queries.checkin_card(db, body.night)
+    return {"checkin": card, "recompute": recompute}
 
 
 # ------------------------------------------------------------- web app ----

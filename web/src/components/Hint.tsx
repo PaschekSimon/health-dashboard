@@ -5,8 +5,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { INFO } from "../lib/info";
 
-export function Hint({ k, children }: { k: string; children: ReactNode }) {
-  return <span className="hint" data-hint={k} tabIndex={0}>{children}</span>;
+// `text` gives a one-off explanation instead of a metric from INFO.
+export function Hint({ k, text, children }: { k?: string; text?: string; children: ReactNode }) {
+  return <span className="hint" data-hint={k ?? "text"} data-hint-text={text} tabIndex={0}>{children}</span>;
 }
 
 let hideCurrent = () => {};
@@ -18,7 +19,7 @@ export function HintBox() {
     const hintBox = box.current!;
     let on: HTMLElement | null = null;
     const show = (t: HTMLElement) => {
-      const [what, vals] = INFO[t.dataset.hint!] || [];
+      const [what, vals] = t.dataset.hintText ? [t.dataset.hintText] : INFO[t.dataset.hint!] || [];
       if (!what) return;
       on = t;
       hintBox.replaceChildren();

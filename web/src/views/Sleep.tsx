@@ -7,7 +7,7 @@ import type { ExplainSleep, Nap, Night as NightRow, SleepResponse, TrendResponse
 import { Kv, Paged, RangeSeg } from "../components/bits";
 import { Chart, ChartBox, Hypnogram, Legend } from "../components/Chart";
 import { Hint } from "../components/Hint";
-import { addDays, byKey, fClock, fDay, fHM, fShort, mean, n1, pad2, pct, pick, shades, xDates } from "../lib/format";
+import { addDays, byKey, fClock, fDay, fHM, fShort, isEvent, mean, n1, pad2, pct, pick, shades, xDates } from "../lib/format";
 import { rangeDates, type Ui } from "../ui";
 
 const clockY = (t: string | null | undefined) => { if (!t) return null; const d = new Date(t); return ((d.getHours() + d.getMinutes() / 60) - 18 + 24) % 24; };
@@ -140,7 +140,7 @@ function Night({ d, sl, e }: { d: string; sl: SleepResponse; e: Ex }) {
   const asleep = p.asleep_min ?? g.total_minutes;
   const hyp = e.hypnogram ?? null;
   // the night an annotation lands on (alcohol: the night after the evening)
-  const anns = sl.annotations.filter(a => a.status !== "rejected" && (a.target === `night:${d}` || (!a.target && (a.excludes_nights || [] as string[]).includes(d))));
+  const anns = sl.annotations.filter(a => a.status !== "rejected" && isEvent(a) && (a.target === `night:${d}` || (!a.target && (a.excludes_nights || [] as string[]).includes(d))));
   const go = (n: string | null | undefined) => { if (n) location.hash = `#/sleep/${n}`; };
   useEffect(() => { prefetch(...[prev, next].filter((n): n is string => !!n).flatMap(nightPaths)); }, [prev, next]);
   const hcfg = useMemo(() => hyp ? { ...hyp, lanes: LANES, tfmt: (t: Date) => fClock(t), dfmt: fHM } : null, [hyp]);

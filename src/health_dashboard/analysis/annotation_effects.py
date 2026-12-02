@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 KINDS = ("alcohol", "illness", "injury", "travel", "late_meal", "stress", "run_intent",
-         "post_run_protocol", "bad_sleep_env", "note")
+         "post_run_protocol", "bad_sleep_env", "note", "checkin")
 
 
 @dataclass(frozen=True)

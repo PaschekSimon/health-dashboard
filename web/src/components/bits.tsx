@@ -1,6 +1,7 @@
 // Small building blocks shared by the views.
 
 import { useState, type CSSProperties, type ReactNode } from "react";
+import { isEvent } from "../lib/format";
 import { useUi } from "../ui";
 
 export const Kv = ({ k, children }: { k: ReactNode; children?: ReactNode }) =>
@@ -66,6 +67,6 @@ export const Table = ({ children, className, style }: { children: ReactNode; cla
 
 // "Shaded: illness, alcohol" next to a chart title when events are drawn on it
 export function EventNote({ anns }: { anns: { status: string; kind: string }[] | undefined }) {
-  const kinds = [...new Set((anns || []).filter(a => a.status !== "rejected").map(a => a.kind))];
+  const kinds = [...new Set((anns || []).filter(a => a.status !== "rejected" && isEvent(a)).map(a => a.kind))];
   return kinds.length ? <span className="note">Shaded: {kinds.join(", ")}</span> : null;
 }

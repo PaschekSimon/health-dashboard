@@ -26,6 +26,8 @@ export type ExplainRecovery = S["RecoveryExplanation"];
 export type ExplainSleep = S["SleepExplanation"];
 
 export type DashboardResponse = S["Dashboard"];
+export type CheckinCard = S["Checkin"];
+export type CheckinResult = S["CheckinChange"];
 
 export type RunsResponse = S["RunList"];
 export type Workout = S["RunRow"];
