@@ -44,7 +44,7 @@ export function Checkin({ c }: { c: CheckinCard }) {
   const markers = c.markers.length ? (
     <div className="ci-markers">
       {shown.map(m => (
-        <Hint key={m.key} text={`${m.label} is ${m.text ?? "off"} from your baseline (z ${m.z.toFixed(1)}; above 1.5 counts as off).`}>
+        <Hint key={m.key} text={`${m.label} is ${m.text ?? "off"} compared with your usual nights${m.z >= 2.5 ? ", far outside your normal range" : ", outside your normal range"}.`}>
           <span className={"ci-marker" + (m.z >= 2.5 ? " far" : "")}>
             <span className="ci-m-label">{m.label}</span>
             <span className="ci-m-val">{m.text ?? "off"}</span>
