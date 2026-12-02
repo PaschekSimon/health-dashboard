@@ -11,6 +11,7 @@
     health sync-on-access                background sync unless one ran in the last 3 h
     health takeout-import [FOLDER]       load a Google Health Takeout export
     health takeout-auto                  monthly Takeout helper (scheduled task)
+    health morning [--test] [--dry-run]  morning check-in push to your phone (scheduled task)
     health daily-check | run-report | weekly-summary | baseline
     health scores [--recalibrate] [--retune]   Strain, Recovery, Sleep, Healthspan
     health strain | recovery | healthspan       one score
@@ -36,6 +37,7 @@ COMMANDS = {  # command -> module with main(argv)
     "sync-on-access": "sync.on_access",
     "takeout-import": "sync.takeout_import",
     "takeout-auto": "sync.takeout_auto",
+    "morning": "push",
     "baseline": "analysis.baseline",
     "daily-check": "analysis.daily_check",
     "run-report": "analysis.run_report",

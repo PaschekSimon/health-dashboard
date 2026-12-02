@@ -454,6 +454,15 @@ class CheckinChange(Model):
     recompute: SyncRun | None = Field(None, description="the recompute job started by this answer, if any")
 
 
+class PushKey(Model):
+    key: str = Field(description="VAPID public key (base64url) for PushManager.subscribe")
+    devices: int = Field(description="subscribed devices")
+
+
+class PushTest(Model):
+    delivered: int
+
+
 class Dashboard(Model):
     date: str
     recovery: RecoveryScore | None = None

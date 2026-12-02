@@ -70,7 +70,7 @@ STEP_ARGS = {
 }
 SYNC_STEPS = ["mcp_cache", "health_sync"]
 DERIVED_STEPS = ["daily_check", "run_report", "weekly_summary", "run_scores"]
-SYNC_REASONS = ("open", "button", "mcp")
+SYNC_REASONS = ("open", "button", "mcp", "morning")  # morning: `health morning` (push.py)
 
 
 def step_command(name):

@@ -14,11 +14,12 @@ from datetime import date
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import push
 from .config import get_paths
 from .core import annotations as ann
 from .core import checkin, explore, jobs, meta, queries
@@ -392,6 +393,58 @@ def post_checkin(body: CheckinIn):
     with _db() as db:
         card = queries.checkin_card(db, body.night)
     return {"checkin": card, "recompute": recompute}
+
+
+# ---------------------------------------------------------------- push ----
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str
+    keys: dict[str, str]
+    expirationTime: float | None = None  # noqa: N815  (the browser's field name)
+
+
+@app.get("/push/key", response_model=S.PushKey)
+def get_push_key():
+    """The VAPID public key a browser subscribes with, and how many devices are subscribed."""
+    conn = push.connect()
+    try:
+        return {"key": push.public_key(), "devices": len(push.subscriptions(conn))}
+    finally:
+        conn.close()
+
+
+@app.post("/push/subscribe", response_model=S.PushKey)
+def post_push_subscribe(body: PushSubscriptionIn, request: Request):
+    conn = push.connect()
+    try:
+        push.subscribe(conn, body.model_dump(), request.headers.get("user-agent"))
+        return {"key": push.public_key(), "devices": len(push.subscriptions(conn))}
+    except ValueError as e:
+        _bad(e)
+    finally:
+        conn.close()
+
+
+@app.post("/push/unsubscribe", response_model=S.PushKey)
+def post_push_unsubscribe(body: PushSubscriptionIn):
+    conn = push.connect()
+    try:
+        push.unsubscribe(conn, body.endpoint)
+        return {"key": push.public_key(), "devices": len(push.subscriptions(conn))}
+    finally:
+        conn.close()
+
+
+@app.post("/push/test", response_model=S.PushTest)
+def post_push_test():
+    """Send a test notification to every subscribed device."""
+    conn = push.connect()
+    try:
+        n = push.send(conn, {"title": "Health", "body": "Test: morning check-ins reach this device.",
+                             "url": "/app/#/dashboard", "tag": "test"})
+        return {"delivered": n}
+    finally:
+        conn.close()
 
 
 # ------------------------------------------------------------- web app ----
