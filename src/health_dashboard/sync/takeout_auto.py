@@ -8,7 +8,11 @@ With Takeout's own monthly schedule ("Ein Jahr lang jeden Monat exportieren",
 12 exports), record its start once with `--scheduled YYYY-MM-DD`. Then you only
 download: Google builds each export on that day of the month, and if none has
 been imported by the next day, this opens the Takeout downloads page once; a
-toast nudges three days later. After the 12th export it falls back to:
+toast nudges three days later, and a last one the day before the link
+expires (a week after the export). Google exports on the start day each month
+(Nov 4, Dec 4, Jan 4 so far); if takeout.google.com/manage ever shows another
+date for the next one, record it with `--next-export YYYY-MM-DD` and the
+reminders move with it. After the 12th export it falls back to:
 
   1. From the 1st of each month (09:00-22:00, once per month) it opens the
      Takeout page with only Google Health preselected. You click
@@ -29,10 +33,12 @@ data/logs/takeout.log.
     pythonw -m health_dashboard takeout-auto
     python -m health_dashboard takeout-auto --downloads DIR --no-remind   # testing
     python -m health_dashboard takeout-auto --scheduled 2026-11-04       # schedule set up
+    python -m health_dashboard takeout-auto --next-export 2027-01-05     # one export moved
 """
 
 import argparse
 import base64
+import calendar
 import json
 import os
 import re
@@ -58,6 +64,8 @@ PREFIX = "Takeout/Google Health/"
 ZIP_NAME = re.compile(r"takeout-(\d{8}T\d{6}Z)-.*\.zip$", re.I)
 REMIND_HOURS = range(9, 22)
 NUDGE_DAY = 4
+NUDGE_AFTER = 3      # days after a scheduled export: toast
+LAST_CALL_AFTER = 6  # its link lives 7 days: last toast the day before
 SETTLE = 5 * 60  # a ZIP untouched this long is a finished download
 STALE_LOCK = 30 * 60
 
@@ -129,13 +137,18 @@ def month_start() -> str:
 
 
 def schedule_day(state: dict, today: date) -> int | None:
-    """Day of the month Takeout's own schedule exports on, while it runs."""
+    """Day of the month Takeout's own schedule exports on, while it runs.
+    A date read off takeout.google.com/manage for this month (--next-export)
+    wins over the start day; either is clamped to the month's last day."""
     try:
         start = date.fromisoformat(state["scheduled_from"])
     except (KeyError, TypeError, ValueError):
         return None
     months = (today.year - start.year) * 12 + today.month - start.month
-    return start.day if 0 <= months < SCHEDULED_EXPORTS else None
+    if not 0 <= months < SCHEDULED_EXPORTS:
+        return None
+    day = state.get("export_days", {}).get(today.strftime("%Y-%m"), start.day)
+    return min(day, calendar.monthrange(today.year, today.month)[1])
 
 
 def remind(f: Files, state: dict, now: datetime | None = None) -> None:
@@ -154,13 +167,21 @@ def remind(f: Files, state: dict, now: datetime | None = None) -> None:
             save_state(f, state)
             log(f, "opened the Takeout downloads page for this month's scheduled export")
         elif (state.get("opened_month") == month and state.get("nudged_month") != month
-              and now.day >= day + 4):
+              and now.day >= day + NUDGE_AFTER):
             toast(f, "Health export not downloaded",
                   "This month's scheduled Google Health export is not imported yet. "
                   "Click to download it on this PC (it expires a week after it is made).", MANAGE_URL)
             state["nudged_month"] = month
             save_state(f, state)
             log(f, "reminded about the scheduled export")
+        elif (state.get("nudged_month") == month and state.get("last_call_month") != month
+              and now.day >= day + LAST_CALL_AFTER):
+            toast(f, "Health export expires tomorrow",
+                  "This month's Google Health export is still not downloaded and its link "
+                  "expires tomorrow. Click to download it now.", MANAGE_URL)
+            state["last_call_month"] = month
+            save_state(f, state)
+            log(f, "last reminder before the scheduled export expires")
         return
     if state.get("opened_month") != month and now.hour in REMIND_HOURS:
         webbrowser.open(TAKEOUT_URL)
@@ -281,6 +302,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-remind", action="store_true")
     ap.add_argument("--scheduled", type=date.fromisoformat, metavar="YYYY-MM-DD",
                     help="record that Takeout's monthly schedule (12 exports) started on this day")
+    ap.add_argument("--next-export", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                    help="record the date takeout.google.com/manage gives for an upcoming scheduled export")
     args = ap.parse_args(argv)
 
     f = Files.of(get_paths())
@@ -289,6 +312,11 @@ def main(argv=None) -> int:
         state["scheduled_from"] = args.scheduled.isoformat()
         save_state(f, state)
         log(f, f"Takeout's monthly schedule recorded, from {args.scheduled}")
+        return 0
+    if args.next_export:
+        state.setdefault("export_days", {})[args.next_export.strftime("%Y-%m")] = args.next_export.day
+        save_state(f, state)
+        log(f, f"scheduled export expected on {args.next_export}")
         return 0
     exports = new_exports(args.downloads, state)
     if exports:
