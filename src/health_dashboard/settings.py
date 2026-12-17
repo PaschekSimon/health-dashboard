@@ -3,7 +3,8 @@
     {"watch": "Pixel Watch 3", "watch_start": "2026-08-19"}
 
 watch        device name of the watch whose data is used (Google's data source
-             displayName); phone steps and other devices are left out.
+             displayName, with or without "Google " before Pixel Watch, see
+             devices.py); phone steps and other devices are left out.
 watch_start  first day of watch data. Missing: the first day of that watch's
              heart rate in data/health.db, or a year ago before the first sync.
 
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .config import Paths, get_paths
+from .devices import device_name
 
 DEFAULT_WATCH = "Pixel Watch 3"
 
@@ -41,6 +43,6 @@ def _first_watch_day(health_db, watch):
 def load_settings(paths: Paths | None = None) -> UserSettings:
     paths = paths or get_paths()
     s = json.loads(paths.settings.read_text(encoding="utf-8")) if paths.settings.exists() else {}
-    watch = s.get("watch", DEFAULT_WATCH)
+    watch = device_name(s.get("watch", DEFAULT_WATCH))
     start = date.fromisoformat(s["watch_start"]) if s.get("watch_start") else _first_watch_day(paths.health_db, watch)
     return UserSettings(watch=watch, watch_start=start)

@@ -436,12 +436,48 @@ class TestFailures:
     )
     def test_a_request_with_no_answer_is_a_network_error(self, failure, waits):
         """The route sync leaves one workout's failure out and stops on this one,
-        and it is not retried, since the next request would fare the same."""
+        so it is only reported once every retry has gone unanswered too."""
         with patch("urllib.request.urlopen", side_effect=failure) as m:
             with pytest.raises(api.HealthNetworkError):
                 api.google_get("users/me/profile", {})
+        assert m.call_count == len(api.SERVER_ERROR_WAITS) + 1
+        assert waits == list(api.SERVER_ERROR_WAITS)
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            urllib.error.URLError(TimeoutError("_ssl.c: The handshake operation timed out")),
+            ConnectionResetError(),
+            http.client.IncompleteRead(b""),
+        ],
+        ids=["handshake-timeout", "reset", "cut-off"],
+    )
+    def test_one_lost_connection_does_not_fail_the_walk(self, failure, waits):
+        """A sync makes 60+ requests, and one stalled handshake among them used
+        to fail its whole data type (2026-12-17: heart rate, three syncs in a row)."""
+        urlopen, sent = _recording(
+            [
+                _page([{"steps": {"count": 7}}], token="TOK1"),
+                failure,
+                _page([{"steps": {"count": 8}}]),
+            ]
+        )
+        with patch("urllib.request.urlopen", side_effect=urlopen):
+            points = api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
+        assert points == [{"steps": {"count": 7}}, {"steps": {"count": 8}}]
+        assert sent[2] == sent[1]
+        assert waits == [api.SERVER_ERROR_WAITS[0]]
+
+    def test_a_token_refresh_without_an_answer_is_retried(self, monkeypatch, waits):
+        from health_dashboard.google import auth
+
+        refresh = MagicMock(side_effect=[auth.RefreshNetworkError("no route"), "tok"])
+        monkeypatch.setattr(api, "refresh_google_token", refresh)
+        with patch("urllib.request.urlopen", return_value=_page([])) as m:
+            api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
         assert m.call_count == 1
-        assert waits == []
+        assert refresh.call_count == 2
+        assert waits == [api.SERVER_ERROR_WAITS[0]]
 
     def test_a_response_cut_off_while_reading_is_a_network_error(self):
         response = MagicMock()
