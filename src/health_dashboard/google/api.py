@@ -106,9 +106,15 @@ def _reset_seconds(error) -> int:
     return min(seconds, MAX_RATE_LIMIT_WAIT)
 
 
-#: Seconds to wait before asking again after a 500, 502 or 503. Every request
-#: here is a read, so repeating one is safe; the total is kept short.
+#: Seconds to wait before asking again after a 500, 502 or 503, or after no
+#: answer at all. Every request here is a read, so repeating one is safe; the
+#: total is kept short.
 SERVER_ERROR_WAITS = (1, 2, 4)
+
+#: Seconds without a byte before a request counts as unanswered. Measured
+#: 2026-12-17: about 1 in 100 TLS handshakes stalled until the timeout, while
+#: the slowest answered request took 4 s.
+REQUEST_TIMEOUT = 15
 
 
 class HealthAPIError(GoogleHealthError):
@@ -116,7 +122,7 @@ class HealthAPIError(GoogleHealthError):
 
 
 class HealthNetworkError(HealthAPIError):
-    """No answer from Google at all, so the next request would fare the same."""
+    """No answer from Google on any attempt, so the next request would fare the same."""
 
 
 # --- Google Health API ---
@@ -134,7 +140,7 @@ GOOGLE_SESSION_PAGE_SIZE = 25
 GOOGLE_MAX_PAGES = 500
 
 #: The page count alone does not bound the wall clock - 500 requests at the
-#: 30-second socket timeout is hours, which is the same argument that bounds
+#: socket timeout is hours, which is the same argument that bounds
 #: MAX_RATE_LIMIT_WAIT.
 GOOGLE_WALK_DEADLINE = 600
 
@@ -314,8 +320,9 @@ def google_get(path: str, params: dict, body: dict | None = None) -> dict:
 
     A body makes it the POST the rollup methods require; without one it is a
     GET with the params in the query string. A request answered with 500, 502
-    or 503 is sent again after each of `SERVER_ERROR_WAITS` before the error
-    is reported.
+    or 503, or not answered at all, is sent again after each of
+    `SERVER_ERROR_WAITS` before the error is reported. So is a token refresh
+    that got no answer.
 
     The token layer's two failure types are mapped to two different errors, the
     body is read and parsed in separate steps so an unreadable one is reported
@@ -326,14 +333,19 @@ def google_get(path: str, params: dict, body: dict | None = None) -> dict:
             "Offline mode is on (GOOGLE_HEALTH_MCP_OFFLINE); live API calls are disabled. "
             "Query the local cache instead, or unset GOOGLE_HEALTH_MCP_OFFLINE."
         )
-    try:
-        token = refresh_google_token()
-    except TokenRefused as e:
-        raise HealthAuthError(
-            "Could not obtain an access token. Run: health auth"
-        ) from e
-    except RefreshNetworkError as e:
-        raise HealthNetworkError("Network error. Check your connection.") from e
+    for wait in (*SERVER_ERROR_WAITS, None):
+        try:
+            token = refresh_google_token()
+            break
+        except TokenRefused as e:
+            raise HealthAuthError(
+                "Could not obtain an access token. Run: health auth"
+            ) from e
+        except RefreshNetworkError as e:
+            if wait is None:
+                raise HealthNetworkError("Network error. Check your connection.") from e
+            logger.info("No token from Google; retrying in %gs", wait)
+            time.sleep(wait)
 
     url = f"{config.GOOGLE_API_BASE}/{path}"
     if params:
@@ -344,10 +356,10 @@ def google_get(path: str, params: dict, body: dict | None = None) -> dict:
         payload = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=payload, headers=headers)
-    # The trailing None is the last attempt, whose server error is reported.
+    # The trailing None is the last attempt, whose error is reported.
     for wait in (*SERVER_ERROR_WAITS, None):
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
                 raw = resp.read()
             break
         except urllib.error.HTTPError as e:
@@ -368,8 +380,15 @@ def google_get(path: str, params: dict, body: dict | None = None) -> dict:
             raise HealthAPIError(f"API error {e.code} for {_operation(path)}") from e
         except (OSError, http.client.HTTPException) as e:
             # A timeout, a refused or reset connection, a failed lookup, or a
-            # response cut off mid-read: no usable answer, so the next request
-            # would fare the same.
+            # response cut off mid-read. Often one lost connection among many
+            # good ones, so only a request that keeps failing is reported.
+            if wait is not None:
+                logger.info(
+                    "No answer from Google for %s (%s); retrying in %gs",
+                    _operation(path), type(e).__name__, wait,
+                )
+                time.sleep(wait)
+                continue
             raise HealthNetworkError("Network error. Check your connection.") from e
 
     try:
