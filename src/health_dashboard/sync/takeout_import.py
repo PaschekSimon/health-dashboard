@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..config import get_paths
+from ..devices import device_name
 from ..settings import load_settings
 
 PA = "Physical Activity_GoogleData"
@@ -112,7 +113,11 @@ def day(ts: str) -> str:
 
 def rows(path: Path):
     with open(path, newline="", encoding="utf-8-sig") as fh:
-        yield from csv.DictReader(fh)
+        for r in csv.DictReader(fh):
+            for k in ("data source", "data_source"):
+                if k in r:
+                    r[k] = device_name(r[k])
+            yield r
 
 
 def files(root: Path, folder: str, prefix: str = ""):

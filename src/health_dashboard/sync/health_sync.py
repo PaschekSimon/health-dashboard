@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 from ..config import get_paths
+from ..devices import device_name
 from ..google import transport
 from ..google.api import HealthRateLimitError, daily_roll_up, list_google_data_points
 from ..google.transport import GoogleTransport  # noqa: F401  (re-exported for tests)
@@ -116,7 +117,7 @@ def source(point: dict) -> str:
     ds = point.get("dataSource") or {}
     device = ds.get("device") or {}
     return (
-        device.get("displayName")
+        device_name(device.get("displayName"))
         or (ds.get("application") or {}).get("packageName")
         or device.get("formFactor")
         or ds.get("platform")

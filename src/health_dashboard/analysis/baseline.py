@@ -25,6 +25,7 @@ import statistics
 from datetime import date, datetime, timedelta, timezone
 
 from ..context import Context
+from ..devices import device_name
 from ..naps import is_nap
 
 BASELINE_MAX_NIGHTS = 42   # use up to this many eligible nights ...
@@ -62,7 +63,7 @@ def sleep_sessions(ctx):
     out = []
     for date_s, record in ctx.mcp.execute("SELECT date, record FROM sleep_sessions ORDER BY start_time"):
         rec = json.loads(record)
-        if rec.get("dataSource", {}).get("device", {}).get("displayName") != ctx.watch:
+        if device_name(rec.get("dataSource", {}).get("device", {}).get("displayName")) != ctx.watch:
             continue
         s = rec["sleep"]
         offset = int(s["interval"].get("startUtcOffset", "0s").rstrip("s"))

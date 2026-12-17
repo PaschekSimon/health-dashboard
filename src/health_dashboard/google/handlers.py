@@ -16,6 +16,7 @@ import json
 import logging
 from datetime import date, datetime, timedelta, timezone
 
+from ..devices import device_name
 from ..naps import is_nap
 from . import api, auth, config
 from . import cache as db
@@ -647,7 +648,9 @@ def sync_exercises(conn, start, end) -> int:
             "steps": _number(metrics.get("steps"), int),
             "distance_km": None if millimetres is None else round(millimetres / 1_000_000, 6),
             "start_time": interval.get("startTime"),
-            "source": ((point.get("dataSource") or {}).get("device") or {}).get("displayName"),
+            "source": device_name(
+                ((point.get("dataSource") or {}).get("device") or {}).get("displayName")
+            ),
             "log_type": payload.get("exerciseType"),
             "provider": PROVIDER,
             # Everything else the workout carries, as Google sent it. Written
