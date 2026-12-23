@@ -15,6 +15,7 @@ from datetime import UTC, datetime, time, timedelta
 
 from . import annotations as ann
 from . import zones
+from ..config import local_now
 from .queries import _all, _annotations_by_date, _d, _from_watch, _one, _range, _round, nap_minutes_by_day, naps, short_id
 
 LOCAL_DAY = "date({c} + coalesce(utc_offset, 0), 'unixepoch')"
@@ -346,7 +347,7 @@ def longterm(db):
                 acc.setdefault(d[:7], []).append(v)
         monthly[metric] = [{"month": m, "mean": round(sum(v) / len(v), 2), "n": len(v)} for m, v in sorted(acc.items())]
     acc = {}
-    for d, v in nap_minutes_by_day(db, db.watch_start, datetime.now().date().isoformat()).items():
+    for d, v in nap_minutes_by_day(db, db.watch_start, local_now().date().isoformat()).items():
         acc.setdefault(d[:7], []).append(v)
     monthly["nap_min"] = [{"month": m, "mean": round(sum(v) / len(v), 2), "n": len(v)} for m, v in sorted(acc.items())]
     vo2 = [_round(r, 2) for r in _all(db.m, "SELECT date, vo2_max, cardio_fitness_level FROM cardio_fitness "

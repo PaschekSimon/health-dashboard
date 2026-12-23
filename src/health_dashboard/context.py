@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from . import db
 from .analysis.annotation_effects import Exclusions, load_exclusions
-from .config import Paths, get_paths
+from .config import Paths, get_paths, local_now
 from .settings import load_settings
 
 ANALYSIS_DELAY = timedelta(days=6)  # the watch's first days calibrate and would skew baselines
@@ -50,7 +50,7 @@ class Context:
         health.executescript(takeout_import.SCHEMA)
         return cls(paths=paths, watch=settings.watch, watch_start=settings.watch_start,
                    exclusions=load_exclusions(paths.health_db), health=health,
-                   mcp=db.connect("cache", path=paths.mcp_db), today=today or date.today())
+                   mcp=db.connect("cache", path=paths.mcp_db), today=today or local_now().date())
 
     def close(self):
         self.health.close()

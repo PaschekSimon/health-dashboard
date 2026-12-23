@@ -12,7 +12,7 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
 from .. import appconfig, db
-from ..config import get_paths
+from ..config import get_paths, local_now
 from ..naps import is_nap, local_start
 from ..settings import load_settings
 from . import annotations as ann
@@ -113,7 +113,7 @@ def short_id(log_id):
 
 
 def _range(date_from, date_to, default_days=30):
-    to = _d(date_to) if date_to else date.today()
+    to = _d(date_to) if date_to else local_now().date()
     fr = _d(date_from) if date_from else to - timedelta(days=default_days - 1)
     if fr > to:
         raise ValueError("from is after to")
@@ -347,7 +347,7 @@ def strain_target(recovery_band, ill=False):
 
 
 def dashboard(db, day=None):
-    d = _d(day) if day else date.today()
+    d = _d(day) if day else local_now().date()
     ds = d.isoformat()
     rec = _one(db.h, f"SELECT {RECOVERY_COLS} FROM score_recovery_daily WHERE date = ?", (ds,))
     sleep_g, sleep_p = _sleep_row(db, ds)

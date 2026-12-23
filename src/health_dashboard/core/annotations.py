@@ -18,6 +18,7 @@ from datetime import date, datetime
 
 from ..analysis import annotation_effects as effects
 from .. import db
+from ..config import local_now
 
 KINDS = effects.KINDS
 STATUSES = ("suggested", "confirmed", "rejected")
@@ -78,7 +79,7 @@ def ensure_schema(conn):
 
 
 def _now():
-    return datetime.now().isoformat(timespec="seconds")
+    return local_now().isoformat(timespec="seconds")
 
 
 def _iso(value, field, required=True):

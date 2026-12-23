@@ -87,3 +87,16 @@ def test_every_get_route_answers_under_api_too(api_data):
             if url == "/status":  # its clock moves on between the two calls
                 a.pop("now"), b.pop("now")
             assert a == b, url
+
+
+def test_today_is_the_app_clocks_day(api_data, monkeypatch):
+    """Without ?date= the dashboard shows today in HEALTH_TZ (config.local_now),
+    not the server's day: Vercel runs in UTC, a day behind Vienna after midnight."""
+    from datetime import datetime, time
+
+    from health_dashboard.core import queries
+    monkeypatch.setattr(queries, "local_now", lambda: datetime.combine(api_data.today, time(0, 30)))
+    with TestClient(cam.appmod.app) as client:
+        plain = client.get("/dashboard").json()
+        dated = client.get(f"/dashboard?date={api_data.today}").json()
+    assert plain == dated
