@@ -28,9 +28,9 @@ npm run typecheck  # TypeScript only
 
 ```
 src/main.tsx         entry: fonts, Leaflet, stylesheet, <App>
-src/App.tsx          navigation (side rail, bottom bar on a phone), sync, hash router, view swap
+src/App.tsx          top bar (tabs, sync), hash router, view swap
 src/views/           one file per tab: a load() that fetches, a component that draws
-src/components/      fields (the coloured answer panels), Chart (wraps charts.js), Hint (hover boxes), Paged table, ...
+src/components/      Chart (wraps charts.js), Hint (hover boxes), Ring, Paged table, ...
 src/api/             fetch + 2-minute read cache, response types
 src/lib/             formatting, metric explanations, charts.js
 src/sync.ts          the sync indicator and its polling
@@ -38,8 +38,8 @@ src/ui.tsx           range / filter settings kept in localStorage
 ```
 
 `src/lib/charts.js` (the SVG chart helper, plain JavaScript with types in
-`charts.d.ts`), `src/style.css` and `src/vendor/` (Leaflet and the
-Familjen Grotesk font, so nothing loads from a CDN) come from the first, plain-JavaScript
+`charts.d.ts`), `src/style.css` and `src/vendor/` (Leaflet and the Geist
+fonts, so nothing loads from a CDN) come from the first, plain-JavaScript
 version of the app. `public/` holds the manifest and icons for the phone
 install.
 

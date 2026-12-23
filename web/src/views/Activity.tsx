@@ -4,11 +4,10 @@
 import { useMemo } from "react";
 import { get, prefetch } from "../api/client";
 import type { ActivityResponse, DayDetail } from "../api/types";
-import { DateNav, EventNote, Paged, RangeSeg } from "../components/bits";
+import { EventNote, Paged, RangeSeg } from "../components/bits";
 import { Chart, ChartBox, Legend } from "../components/Chart";
-import { DayHeart, StepFacts } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { STEP_GOAL, addDays, byKey, fClock, fDay, fHM, fShort, fWeek, mean, mondayOf, n0, n1, pad2, pick, shades, today, xDates } from "../lib/format";
+import { STEP_GOAL, addDays, byKey, fClock, fDay, fHM, fShort, fWeek, iso, mean, mondayOf, n0, n1, niceTicksBy, pad2, pick, shades, today, xDates } from "../lib/format";
 import { rangeDates, type Ui } from "../ui";
 
 export async function loadActivity(args: string[], _q: URLSearchParams, ui: Ui) {
@@ -35,9 +34,6 @@ function Activity({ fr, to, day, ac, dd }: { fr: string; to: string; day: string
   const bpm = dd.hr_5min.map(p => p.bpm).filter(v => v != null);
   const hrNow = bpm.length ? `${n0(Math.min(...bpm))}–${n0(Math.max(...dd.hr_5min.map(p => p.max ?? p.bpm).filter(v => v != null)))} bpm` : "";
 
-  const dayRow = ac.days.find(r => r.date === day), left = STEP_GOAL - (dayRow?.steps ?? dsum);
-  const vsGoal = left > 0 ? `${n0(left)} short of your ${n0(STEP_GOAL)} goal` : `past your ${n0(STEP_GOAL)} goal`;
-
   // the range charts depend only on the range; the day charts only on the day
   const range = useMemo(() => {
     const map = byKey(ac.days), xs = xDates(fr, to, ac.days), sh = shades(ac.annotations);
@@ -61,38 +57,55 @@ function Activity({ fr, to, day, ac, dd }: { fr: string; to: string; day: string
   }, [ac, fr, to, day]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const dayCharts = useMemo(() => {
+    const mins = (t: string) => { const [h, m] = t.slice(11, 16).split(":"); return +h * 60 + +m; };
+    const sleepSh: { from: number; to: number; label: string }[] = [];
+    if (dd.sleep?.start_time && dd.sleep.end_time) {
+      const a = new Date(dd.sleep.start_time), b = new Date(dd.sleep.end_time);
+      const from = iso(a) < day ? 0 : a.getHours() * 60 + a.getMinutes();
+      sleepSh.push({ from, to: b.getHours() * 60 + b.getMinutes(), label: "sleep" });
+    }
+    for (const n of dd.naps ?? []) {
+      const a = new Date(n.start_time), b = new Date(n.end_time);
+      sleepSh.push({ from: a.getHours() * 60 + a.getMinutes(), to: b.getHours() * 60 + b.getMinutes(), label: "nap" });
+    }
     return {
-      hours: { x: dd.steps_by_hour.map(h => h.hour), height: 226, xfmt: (h: number) => pad2(h), tipx: (h: number) => `${pad2(h)}:00–${pad2(h + 1)}:00`,
+      hr: { x: dd.hr_5min.map(p => mins(p.t)), numeric: true, xmin: 0, xmax: 1440, xticks: niceTicksBy(0, 1440, 120), gap: 20, height: 260, shades: sleepSh,
+        xfmt: (v: number) => pad2(Math.floor(v / 60)) + ":" + pad2(v % 60), series: [
+          { name: "bpm", type: "line" as const, width: 1.2, data: dd.hr_5min.map(p => p.bpm), fmt: n0 },
+          { name: "max", type: "line" as const, width: 0.8, color: "var(--ink-3)", data: dd.hr_5min.map(p => p.max), fmt: n0 }] },
+      hours: { x: dd.steps_by_hour.map(h => h.hour), height: 170, xfmt: (h: number) => pad2(h), tipx: (h: number) => `${pad2(h)}:00–${pad2(h + 1)}:00`,
         series: [{ name: "Steps", type: "bar" as const, data: dd.steps_by_hour.map(h => h.steps), fmt: n0 }] },
     };
   }, [dd, day]);
 
   return (
     <>
-      <div className="head"><h1>Activity</h1><DateNav day={day} go={go} onToday={() => go(today())} /></div>
-      <div className="field day">
-        <div className="f-head"><h2>{day === today() ? `Today, ${fDay(day)}` : fDay(day)}</h2>
-          <span>{dd.sleep ? `Slept ${fClock(dd.sleep.start_time)} – ${fClock(dd.sleep.end_time)}` : ""}{(dd.naps ?? []).map(n => `, nap ${fClock(n.start_time)} – ${fClock(n.end_time)}`).join("")}</span></div>
-        <div className="figure">{n0(dayRow?.steps ?? dsum)}<small>steps</small></div>
-        <p className="f-line">{vsGoal}{dd.workouts.length ? <>. {dd.workouts.map((w, i) => <span key={w.id}>{i ? ", " : ""}<a href={`#/training/w/${w.id}`}><b>{w.name}</b></a></span>)}</> : null}</p>
-        <div className="grid g2 daycharts">
-          <div><div className="chart-title"><h3>Heart rate</h3><span className="now">{hrNow}</span><span className="note">5-minute averages; pale line: highest. Shaded: asleep.</span></div>
-            <DayHeart dd={dd} day={day} height={190} /></div>
-          <div><div className="chart-title"><h3>Steps per hour</h3></div><Chart id="c-hours" cfg={dayCharts.hours} /></div>
-        </div>
-        {dayRow && (dayRow.distance_km != null || dayRow.floors != null) ? <div style={{ marginTop: 20 }}><StepFacts km={dayRow.distance_km} floors={dayRow.floors} /></div> : null}
-      </div>
-      <section><div className="head"><h2>Over time</h2><RangeSeg /></div>
-        <div className="card"><div className="chart-title"><h3>Steps</h3><span className="now">{n0(avg)}<small className="note"> a day</small></span><span className="note">Pick a day to see it above. </span><EventNote anns={ac.annotations} fr={fr} to={to} /></div>
-          <Chart id="c-steps" cfg={range.steps} /></div>
-        <div className="grid g2" style={{ marginTop: "var(--gap)" }}>
+      <div className="head"><h1>Activity</h1><span className="spacer" /><RangeSeg /></div>
+      <div className="card"><div className="chart-title"><h3>Steps</h3><span className="note">avg {n0(avg)} / day · goal {n0(STEP_GOAL)} · click a day for detail</span><EventNote anns={ac.annotations} /></div>
+        <Chart id="c-steps" cfg={range.steps} /></div>
+      <section><div className="grid g2">
         <div className="card"><div className="chart-title"><h3><Hint k="azm">Active Zone Minutes</Hint></h3></div>
           <Legend items={[["Fat burn", "var(--ink-3)"], ["Cardio", "var(--ink-2)"], ["Peak", "var(--ink)"]]} /><Chart id="c-azm" cfg={range.azm} /></div>
-        <div className="card"><div className="chart-title"><h3><Hint k="active_min">Active minutes</Hint></h3></div>
+        <div className="card"><div className="chart-title"><h3><Hint k="active_min">Active minutes</Hint></h3><span className="note">watch</span></div>
           <Legend items={[["Light", "var(--ink-3)"], ["Moderate", "var(--ink-2)"], ["Vigorous", "var(--ink)"]]} /><Chart id="c-act" cfg={range.act} /></div>
-        <ChartBox id="c-sed" title={<Hint k="sedentary">Sitting time</Hint>} cfg={range.sed} />
         <ChartBox id="c-floors" title="Floors" cfg={range.floors} />
+        <ChartBox id="c-sed" title={<Hint k="sedentary">Sitting time</Hint>} now="" sub="sedentary periods, hours" cfg={range.sed} />
       </div></section>
+      <section><h2>{fDay(day)}</h2>
+        <div className="head" style={{ marginBottom: 10 }}>
+          <div className="datenav">
+            <button className="btn small" id="prev" onClick={() => go(addDays(day, -1))}>‹</button>
+            <input type="date" id="day" value={day} max={today()} onChange={e => e.target.value && go(e.target.value)} />
+            <button className="btn small" id="next" disabled={day >= today()} onClick={() => go(addDays(day, 1))}>›</button>
+          </div>
+          <span className="note">{n0(dsum)} steps{dd.sleep ? ` · slept ${fClock(dd.sleep.start_time)}–${fClock(dd.sleep.end_time)}` : ""}{(dd.naps ?? []).map(n => ` · nap ${fClock(n.start_time)}–${fClock(n.end_time)}`).join("")}
+            {dd.workouts.length ? <> · {dd.workouts.map((w, i) => <span key={w.id}>{i ? ", " : ""}<a href={`#/training/w/${w.id}`}>{w.name}</a></span>)}</> : null}</span>
+        </div>
+        <div className="grid">
+          <ChartBox id="c-hr" title="Heart rate" now={hrNow} sub="5-minute averages; thin line: highest in each 5 minutes; shaded: sleep" cfg={dayCharts.hr} />
+          <ChartBox id="c-hours" title="Steps per hour" cfg={dayCharts.hours} />
+        </div>
+      </section>
       <section><h2>Weeks</h2>
         <Paged head={<tr><th>Week</th><th className="num">Steps / day</th><th className="num"><Hint k="azm">AZM</Hint></th><th className="num"><Hint k="active_min">Active min</Hint></th><th className="num">km</th><th className="num">Floors</th></tr>}
           rows={wk.map(([m, w]) => (
