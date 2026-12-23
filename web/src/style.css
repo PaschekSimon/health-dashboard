@@ -122,6 +122,23 @@ input[type=date], .form input, .form select {
 }
 input[type=date]:hover, .form input:hover, .form select:hover { box-shadow: inset 0 0 0 1px var(--fg); }
 
+/* ------------------------------------------------------------- login */
+.login { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+.login-card { width: min(100%, 360px); display: flex; flex-direction: column; gap: 12px; padding: 32px var(--cp) 24px; background: var(--surface); border-radius: var(--r-field); }
+.login-card .brand { padding: 0; margin-bottom: 16px; }
+.login-card label { font-weight: 500; font-size: 15px; }
+.login-card input[type=password] {
+  height: 44px; border: 0; box-shadow: inset 0 0 0 1px var(--control); border-radius: 10px; padding: 0 12px; background: var(--surface); font-size: 16px;
+}
+.login-card input[type=password]:hover { box-shadow: inset 0 0 0 1px var(--fg); }
+.login-card input[type=password]:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--fg); }
+.login-card .btn { height: 44px; margin-top: 4px; }
+.login-card .note { margin: 0; }
+.login-card .login-msg { color: var(--bad); }
+.login-card .login-msg:empty { display: none; }
+.logout { margin-top: 12px; }
+.logout:empty { display: none; }
+
 /* ------------------------------------------------------------- page head */
 .head { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 28px; }
 .head > .seg, .head > .datenav { margin-left: auto; }

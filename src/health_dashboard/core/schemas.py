@@ -454,6 +454,12 @@ class CheckinChange(Model):
     recompute: SyncRun | None = Field(None, description="the recompute job started by this answer, if any")
 
 
+class Session(Model):
+    mode: Literal["open", "login", "closed"] = Field(
+        description="open: no login (the PC); login: password needed; closed: login wanted but not set up")
+    logged_in: bool = Field(description="this browser may use the API")
+
+
 class PushKey(Model):
     key: str = Field(description="VAPID public key (base64url) for PushManager.subscribe")
     devices: int = Field(description="subscribed devices")

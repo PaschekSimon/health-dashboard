@@ -56,7 +56,33 @@ Requests with a `Host` the API doesn't know (anything but `127.0.0.1`,
 `localhost`, an IP address, `*.ts.net`, a bare machine name or a name in
 `HEALTH_ALLOWED_HOSTS`) get a 403, and so do writes (POST, DELETE) whose
 `Origin` is another site. This keeps web pages on other sites from changing
-your data through your browser.
+your data through your browser. On Vercel the deployment's own names
+(`VERCEL_URL`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`) are known
+too.
+
+### Login
+
+Read from the environment on every request (`auth.py`):
+
+| Setup | Mode | What happens |
+|---|---|---|
+| no `APP_PASSWORD`, no `SESSION_SECRET`, not on Vercel | `open` | no login, as on the PC today |
+| `APP_PASSWORD` and `SESSION_SECRET` (16+ characters) | `login` | every route needs the session cookie |
+| login wanted (one of the two set, on Vercel, or `HEALTH_REQUIRE_LOGIN=1`) but incomplete | `closed` | every route answers 503 |
+
+- `GET /session` says the mode and whether this browser is logged in.
+- `POST /login {"password": ...}` compares in constant time and sets
+  `health_session`: httpOnly, Secure, SameSite=Strict, 90 days. The cookie is
+  an expiry signed with a key made from `SESSION_SECRET` and the password, so
+  changing either logs every device out. `POST /logout` drops it.
+- Wrong passwords wait 1 s each and are counted in `login_failures`
+  (health.db): 5 from one address, or 30 from all, within 15 minutes make
+  logins answer 429 with `Retry-After` until the window passes. Devices that
+  are already logged in keep working.
+- `/cron/*` needs `Authorization: Bearer $CRON_SECRET` (16+ characters)
+  instead of the cookie.
+- Without a login: `/session`, `/login`, `/logout` and the web app's files.
+  The same rules hold for a path behind Vercel's `/api` prefix.
 
 ## Zones and easy share
 

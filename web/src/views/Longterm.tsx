@@ -12,6 +12,7 @@ import { Chart } from "../components/Chart";
 import { AgeScale, Factors } from "../components/fields";
 import { Hint } from "../components/Hint";
 import { PushSetup } from "../components/PushSetup";
+import { LogoutButton } from "../auth";
 import { followRun, refresh } from "../sync";
 import { addDays, byKey, dateList, eventName, fClock, fDay, fitY, fMonth, fShort, isEvent, n0, n1, n2, pick, sgn, shades, today, xDates } from "../lib/format";
 import { rangeDates, useUi, type Ui } from "../ui";
@@ -112,7 +113,8 @@ function Longterm({ lt, kinds }: { lt: LongtermResponse; kinds: string[] }) {
           })}
         </Table><p className="note">Hover a value for the number of days behind it. Months with only a few days of data are less reliable.</p></section>
       <section><h2>Morning check-in</h2><p className="note">On a morning after a flagged night, a notification asks how you feel and opens the check-in on the Dashboard. At most one a day.</p>
-        <div className="card"><PushSetup /></div></section>
+        <div className="card"><PushSetup /></div>
+        <div className="logout"><LogoutButton /></div></section>
       <section><h2>Events</h2><p className="note">Context the watch can't know. Confirmed illness and alcohol nights are left out of your baselines (scores recompute automatically).</p>
         <Paged head={<tr><th>Kind</th><th>From</th><th>To</th><th>Status</th><th>Note</th><th /></tr>}
           rows={lt.annotations.some(isEvent) ? lt.annotations.filter(isEvent).map(a => (

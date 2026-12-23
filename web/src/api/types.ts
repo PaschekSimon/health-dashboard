@@ -9,6 +9,7 @@ type S = components["schemas"];
 
 export type Annotation = S["Annotation"];
 export type Meta = S["Meta"];
+export type Session = S["Session"];
 
 export type Status = S["Status"];
 export type SyncRun = S["SyncRun"];

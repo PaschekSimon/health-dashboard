@@ -9,17 +9,18 @@ Data paths come from the environment on every request (config.get_paths).
 import ipaddress
 import mimetypes
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import push
+from . import auth, push
 from .config import get_paths
 from .core import annotations as ann
 from .core import checkin, explore, jobs, meta, queries
@@ -47,8 +48,10 @@ app = FastAPI(title="Health backend", version="1.1", lifespan=lifespan)
 
 
 # ------------------------------------------------------------- guard ----
-# The API has no login: it trusts whoever can reach it (this PC, and your
-# tailnet through `tailscale serve`). Two checks keep other websites out:
+# On the PC the API has no login: it trusts whoever can reach it (this PC, and
+# your tailnet through `tailscale serve`). With APP_PASSWORD set, and always on
+# Vercel, every API route also needs the login cookie (auth.py). Two checks keep
+# other websites out either way:
 #  - Host: only names that can point here. A public name that resolves to
 #    127.0.0.1 (DNS rebinding) carries its own Host and is turned away.
 #  - Origin: a page on another site can still fire a simple POST at
@@ -56,7 +59,9 @@ app = FastAPI(title="Health backend", version="1.1", lifespan=lifespan)
 #    Origin, so writes from any origin but ours are refused. Unlike Host, an
 #    IP address here only counts if it's this PC, your LAN or your tailnet: a
 #    page served from a public IP is another site.
-# Extra host names (comma-separated) can be added with HEALTH_ALLOWED_HOSTS.
+# Extra host names (comma-separated) can be added with HEALTH_ALLOWED_HOSTS. On
+# Vercel the deployment's own names (VERCEL_URL, VERCEL_BRANCH_URL,
+# VERCEL_PROJECT_PRODUCTION_URL) count too; other *.vercel.app sites don't.
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 # this PC, the LAN (IPv4 private ranges, link-local, IPv6 unique local) and
@@ -67,8 +72,13 @@ OWN_NETWORKS = [ipaddress.ip_network(n) for n in (
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
+VERCEL_HOST_VARS = ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL")
+
+
 def _extra_hosts():
-    return {h.strip().lower() for h in os.environ.get("HEALTH_ALLOWED_HOSTS", "").split(",") if h.strip()}
+    names = os.environ.get("HEALTH_ALLOWED_HOSTS", "").split(",")
+    names += [os.environ.get(v, "") for v in VERCEL_HOST_VARS]
+    return {h.strip().lower().rstrip(".") for h in names if h.strip()}
 
 
 def allowed_host(name):
@@ -108,6 +118,27 @@ def _hostname(netloc):
         return None
 
 
+# Paths that answer without a login: the login itself, and the web app's files
+# (the login page is part of the app).
+PUBLIC_PATHS = {"/", "/login", "/logout", "/session", "/next", "/next/"}
+
+
+def api_path(request):
+    """The route's path, without the prefix a host may put in front (Vercel
+    serves this app under /api)."""
+    path = request.url.path
+    root = request.scope.get("root_path") or ""
+    if root and path.startswith(root):
+        path = path[len(root):]
+    if path == "/api" or path.startswith("/api/"):
+        path = path[4:]
+    return path or "/"
+
+
+def _denied(status, detail):
+    return JSONResponse({"detail": detail}, status_code=status)
+
+
 @app.middleware("http")
 async def same_site_only(request, call_next):
     if not allowed_host(_hostname(request.headers.get("host", ""))):
@@ -116,6 +147,18 @@ async def same_site_only(request, call_next):
     if origin and request.method not in SAFE_METHODS:
         if not allowed_origin(origin):
             return PlainTextResponse("cross-site request refused", status_code=403)
+    path = api_path(request)
+    if path == "/cron" or path.startswith("/cron/"):
+        if not auth.cron_allowed(request.headers.get("authorization")):
+            return _denied(401, "cron secret required")
+        return await call_next(request)
+    if path in PUBLIC_PATHS or path == "/app" or path.startswith("/app/"):
+        return await call_next(request)
+    mode = auth.mode()
+    if mode == "closed":
+        return _denied(503, "login is not set up: APP_PASSWORD and SESSION_SECRET are needed")
+    if mode == "login" and not auth.valid_session(request.cookies.get(auth.COOKIE)):
+        return _denied(401, "login required")
     return await call_next(request)
 
 
@@ -125,6 +168,55 @@ def _db():
 
 def _bad(e):
     raise HTTPException(400, str(e))
+
+
+# --------------------------------------------------------------- login ----
+
+class LoginBody(BaseModel):
+    password: str = Field(max_length=1000)
+
+
+@app.get("/session", response_model=S.Session)
+def get_session(request: Request):
+    """Whether this app needs a login, and whether this browser has one."""
+    mode = auth.mode()
+    return {"mode": mode, "logged_in": mode == "open" or auth.valid_session(request.cookies.get(auth.COOKIE))}
+
+
+@app.post("/login", response_model=S.Session, responses={401: {}, 429: {}, 503: {}})
+def login(body: LoginBody, request: Request, response: Response):
+    """Check the password and set the session cookie (90 days). After too many
+    wrong passwords, answers 429 with Retry-After."""
+    mode = auth.mode()
+    if mode == "open":
+        return {"mode": mode, "logged_in": True}
+    if mode == "closed":
+        raise HTTPException(503, "login is not set up: APP_PASSWORD and SESSION_SECRET are needed")
+    client = auth.client_address(request)
+    conn = auth.connect()
+    try:
+        wait = auth.wait_seconds(conn, client)
+        if wait > 0:
+            raise HTTPException(429, f"too many wrong passwords, try again in {int(wait // 60) + 1} min",
+                                headers={"Retry-After": str(int(wait) + 1)})
+        if not auth.same(body.password, os.environ.get("APP_PASSWORD", "")):
+            auth.record_failure(conn, client)
+            time.sleep(auth.FAIL_DELAY)
+            raise HTTPException(401, "wrong password")
+        auth.clear_failures(conn, client)
+    finally:
+        conn.close()
+    response.set_cookie(**auth.cookie_args(auth.make_session()))
+    return {"mode": mode, "logged_in": True}
+
+
+@app.post("/logout", response_model=S.Session)
+def logout(response: Response):
+    """Forget the session cookie in this browser."""
+    args = auth.cookie_args("")
+    response.delete_cookie(args["key"], path=args["path"], secure=True, httponly=True, samesite="strict")
+    mode = auth.mode()
+    return {"mode": mode, "logged_in": mode == "open"}
 
 
 # ---------------------------------------------------------------- meta ----
