@@ -22,11 +22,11 @@ import argparse
 import bisect
 import csv
 import re
-import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
 
+from .. import db
 from ..config import get_paths
 from ..devices import device_name
 from ..settings import load_settings
@@ -331,7 +331,7 @@ def main(argv=None) -> int:
         print(f"not found: {root}", file=sys.stderr)
         return 1
     since = load_settings(paths).watch_start.isoformat()
-    conn = sqlite3.connect(paths.health_db)
+    conn = db.connect("health", path=paths.health_db)
     conn.executescript(SCHEMA)
     start = changes(conn)
     with conn:

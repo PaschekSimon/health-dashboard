@@ -11,7 +11,7 @@ import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
-from .. import appconfig
+from .. import appconfig, db
 from ..config import get_paths
 from ..naps import is_nap, local_start
 from ..settings import load_settings
@@ -28,14 +28,14 @@ STRAIN_TARGET = {"green": (14.0, 18.0, "hard training possible"),
                  "red": (0.0, 12.0, "easy only (Z1/Z2)")}
 
 
-def _ro(path):
+def _ro(which, path):
     """Read-only connection; an empty one while the file isn't there yet (no
     sync has written the daily cache), so reads answer with no data."""
-    if not path.exists():
+    if not db.exists(which, path):
         conn = sqlite3.connect("file::memory:?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row
         return conn
-    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+    conn = db.connect(which, readonly=True, path=path)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -53,8 +53,8 @@ class Db:
         self.watch_start = settings.watch_start.isoformat()
         self.h = self.m = self.a = None
         try:
-            self.h = _ro(self.paths.health_db)
-            self.m = _ro(self.paths.mcp_db)
+            self.h = _ro(db.HEALTH, self.paths.health_db)
+            self.m = _ro(db.CACHE, self.paths.mcp_db)
             self.a = ann.connect(self.paths.health_db)
         except BaseException:
             self.close()

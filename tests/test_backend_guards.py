@@ -160,10 +160,10 @@ def test_db_closes_what_it_opened_when_a_database_fails(tmp_path, monkeypatch):
     opened = []
     real = queries._ro
 
-    def ro(path):
+    def ro(which, path):
         if path.name == "google_health.db":
             raise sqlite3.OperationalError("unable to open database file")
-        conn = real(path)
+        conn = real(which, path)
         opened.append(conn)
         return conn
 

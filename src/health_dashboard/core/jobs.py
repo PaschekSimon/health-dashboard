@@ -29,14 +29,13 @@ A recompute waits for the lock instead (status "queued").
 
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from datetime import datetime, timedelta
 
-from .. import locks, procs
+from .. import db, locks, procs
 from ..config import append_log, child_env, get_paths
 from ..writes import ROWS_WRITTEN
 
@@ -85,7 +84,7 @@ def _now():
 
 def connect(paths=None):
     paths = paths or get_paths()
-    conn = sqlite3.connect(paths.health_db, timeout=30)
+    conn = db.connect("health", path=paths.health_db)
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.executescript(SCHEMA)
     if "heartbeat" not in {r[1] for r in conn.execute("PRAGMA table_info(sync_runs)")}:

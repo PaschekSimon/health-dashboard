@@ -16,7 +16,8 @@ Kinds that aren't listed are stored and shown, but exclude nothing.
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from pathlib import Path
+
+from .. import db
 
 KINDS = ("alcohol", "illness", "injury", "travel", "late_meal", "stress", "run_intent",
          "post_run_protocol", "bad_sleep_env", "note", "checkin")
@@ -89,7 +90,7 @@ def load_exclusions(db_path):
     database or the table doesn't exist yet."""
     out = Exclusions()
     try:
-        conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
+        conn = db.connect("health", readonly=True, path=db_path)
     except sqlite3.Error:
         return out
     try:

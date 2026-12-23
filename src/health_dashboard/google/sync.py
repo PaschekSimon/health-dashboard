@@ -19,6 +19,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
+from .. import db as dbconn
 from . import api, auth, config, transport
 from . import cache as db
 from ..writes import report
@@ -99,10 +100,11 @@ def run_sync(
         if workers > 1:
             conn.execute("PRAGMA journal_mode=WAL")
         missing = _missing_scopes()
-        path = conn.execute("PRAGMA database_list").fetchone()["file"]
+        # the file the threads open too (on Turso, the URL from the environment)
+        path = None if dbconn.is_remote("cache") else conn.execute("PRAGMA database_list").fetchone()["file"]
 
         def one(dtype):
-            own = sqlite3.connect(path, timeout=120)
+            own = dbconn.connect("cache", path=path, timeout=120)
             own.row_factory = sqlite3.Row
             try:
                 return _sync_type(own, dtype, missing, since_date, until_date, today, days)

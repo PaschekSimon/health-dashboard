@@ -8,6 +8,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from . import db
 from .analysis.annotation_effects import Exclusions, load_exclusions
 from .config import Paths, get_paths
 from .settings import load_settings
@@ -45,11 +46,11 @@ class Context:
         from .sync import takeout_import
         paths = paths or get_paths()
         settings = load_settings(paths)
-        health = sqlite3.connect(paths.health_db)
+        health = db.connect("health", path=paths.health_db)
         health.executescript(takeout_import.SCHEMA)
         return cls(paths=paths, watch=settings.watch, watch_start=settings.watch_start,
                    exclusions=load_exclusions(paths.health_db), health=health,
-                   mcp=sqlite3.connect(paths.mcp_db), today=today or date.today())
+                   mcp=db.connect("cache", path=paths.mcp_db), today=today or date.today())
 
     def close(self):
         self.health.close()

@@ -24,9 +24,9 @@ import base64
 import hashlib
 import hmac
 import os
-import sqlite3
 import time
 
+from . import db
 from .config import get_paths
 
 COOKIE = "health_session"
@@ -134,7 +134,7 @@ def client_address(request):
 
 def connect(paths=None):
     paths = paths or get_paths()
-    conn = sqlite3.connect(paths.health_db, timeout=30)
+    conn = db.connect("health", path=paths.health_db)
     conn.executescript(SCHEMA)
     return conn
 

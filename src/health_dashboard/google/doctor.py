@@ -12,6 +12,7 @@ import sqlite3
 import sys
 import time
 
+from .. import db as dbconn
 from . import auth, config
 from . import cache as db
 from .handlers import GOOGLE_SYNC_HANDLERS
@@ -63,7 +64,7 @@ def checks():
         yield "ok", "permissions", "all granted"
 
     path = db.default_path()
-    if not path.is_file():
+    if not dbconn.exists("cache", path):
         yield "warn", "cache", f"{path} doesn't exist yet; run: health daily-sync --days 90"
         return
     try:

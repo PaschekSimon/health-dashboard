@@ -23,6 +23,7 @@ import os
 import sqlite3
 from datetime import datetime
 
+from . import db
 from .config import Paths
 
 logger = logging.getLogger(__name__)
@@ -43,9 +44,9 @@ KEYS = {
 def _connect(paths: Paths, timeout=10):
     """A connection to health.db, or None when there is none. The one place
     this module opens the database."""
-    if not paths.health_db.is_file():
+    if not db.exists("health", paths.health_db):
         return None
-    return sqlite3.connect(paths.health_db, timeout=timeout)
+    return db.connect("health", path=paths.health_db, timeout=timeout)
 
 
 # (database, key) -> the text last copied there from the file, so reading
