@@ -2,7 +2,8 @@
 is uploaded, then the scores (with the score cache's triggers), the day/run/
 week analyses, every GET route of the API, annotations, the job table, push
 subscriptions, the login throttle and the daily cache's writers all run against the server through
-db.connect. The scores must equal those of the same data in local SQLite.
+db.connect. The scores must equal those of the same data in local SQLite (up to
+floating-point noise, as the golden test allows between platforms).
 
 Runs when TURSO_TEST_HEALTH_URL and TURSO_TEST_CACHE_URL point at two empty
 libSQL databases (CI starts two `sqld` servers, see .github/workflows/tests.yml).
@@ -18,6 +19,7 @@ import time
 
 import check_api_models as cam  # tests/ is on sys.path (pyproject.toml)
 import pytest
+import test_scores_golden as golden
 from conftest import fixture_context, read_scores, run_scores
 from fastapi.testclient import TestClient
 from fixture_db import make_fixture
@@ -103,8 +105,9 @@ def remote(tmp_path_factory):
 def test_scores_match_local_sqlite(remote):
     fx, expected = remote
     got = read_scores(fx.health_db)
-    assert {t: len(r) for t, r in got.items()} == {t: len(r) for t, r in expected.items()}
-    assert got == expected
+    # the golden test's tolerance: floating-point noise only (the server's SQLite
+    # sums in another order, so the last digit can differ, as between platforms)
+    assert golden.differences({"tables": expected, "config": {}}, {"tables": got, "config": {}}) == []
     assert not fx.health_db.exists() and not fx.mcp_db.exists()  # nothing recreated a local file
 
 
