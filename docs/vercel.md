@@ -44,3 +44,27 @@ npx vercel build      # after `npx vercel link`, or with a hand-made .vercel/pro
 It writes `.vercel/output/`: `static/app/` is the web app,
 `functions/api/index.func` the function. The test suite checks the entry point
 and `vercel.json` (`tests/test_vercel.py`).
+
+## Moving the PC's data to Turso (done once, 2026-12-23)
+
+1. A consistent copy of each database (SQLite's backup API), then
+   `PRAGMA journal_mode=WAL` and `PRAGMA wal_checkpoint(TRUNCATE)` on the copy.
+2. Turso loads a file only into a new database, so the empty `health` and
+   `health-cache` were destroyed and re-created from the copies with the same
+   names (same URLs, the group token keeps working):
+   `turso db import health.db --group <group>` (the Turso CLI under WSL; it
+   needs a `sqlite3` binary on the PATH).
+3. Row counts of every table compared, local copy against Turso.
+
+## The PC on Turso
+
+Every `health` command on the PC loads `personal/cloud.env` (gitignored)
+first: `TURSO_HEALTH_URL`, `TURSO_CACHE_URL`, `TURSO_AUTH_TOKEN` (the PC has a
+group token of its own), optionally `GH_DISPATCH_TOKEN`. So the Claude Desktop
+MCP server and the monthly Takeout import read and write Turso without any
+change to their config. `sync-on-access` does nothing while the data is on
+Turso. Rename the file to go back to `data/health.db`.
+
+The morning check-in runs in GitHub Actions once the repository variable
+`MORNING_PUSH` is `cloud`; the PC's "Health Morning Check-in" task is
+disabled then, so it is never sent twice.
