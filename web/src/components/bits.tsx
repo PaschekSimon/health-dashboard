@@ -1,40 +1,37 @@
 // Small building blocks shared by the views.
 
 import { useState, type CSSProperties, type ReactNode } from "react";
-import type { Annotation } from "../api/types";
-import { addDays, eventName, shades, today } from "../lib/format";
+import { isEvent } from "../lib/format";
 import { useUi } from "../ui";
-import { Icon } from "./icons";
 
 export const Kv = ({ k, children }: { k: ReactNode; children?: ReactNode }) =>
   <div className="kv"><span>{k}</span><span>{children}</span></div>;
 
 export const BandDot = ({ band }: { band?: string | null }) => <span className={`band ${band || ""}`} />;
 
-// step through days; the date field opens the calendar
-export function DateNav({ day, go, onToday }: { day: string; go: (d: string) => void; onToday?: () => void }) {
+// progress ring: value of max, an optional target arc behind it, the figure in the middle
+export function Ring({ value, max, cls, target, children }:
+  { value: number | null | undefined; max: number; cls?: string; target?: { low: number; high: number } | null; children: ReactNode }) {
+  const r = 52, C = 2 * Math.PI * r, f = (v: number) => Math.max(0, Math.min(1, v / max)) * C;
   return (
-    <div className="datenav">
-      <button className="btn" id="prev" aria-label="Day before" onClick={() => go(addDays(day, -1))}><Icon n="prev" /></button>
-      <input type="date" id="day" aria-label="Day" value={day} max={today()} onChange={e => e.target.value && go(e.target.value)} />
-      <button className="btn" id="next" aria-label="Day after" disabled={day >= today()} onClick={() => go(addDays(day, 1))}><Icon n="next" /></button>
-      {onToday && day < today() ? <button className="btn" id="tod" onClick={onToday}>Today</button> : null}
+    <div className="ring">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle className="trk" cx="60" cy="60" r={r} />
+        {target ? <circle className="tgt" cx="60" cy="60" r={r} strokeDasharray={`${f(target.high) - f(target.low)} ${C}`} strokeDashoffset={-f(target.low)} /> : null}
+        {value != null && value > 0 ? <circle className={`val ${cls || ""}`} cx="60" cy="60" r={r} strokeDasharray={`${Math.max(0.1, f(value))} ${C}`} /> : null}
+      </svg>
+      <div className="num">{children}</div>
     </div>
   );
 }
 
-// open totals of the range
-export const Totals = ({ items }: { items: ([ReactNode, ReactNode, ReactNode?] | null | false)[] }) => (
-  <dl className="totals">{items.map((x, i) => x ? <div key={i}><dt>{x[0]}</dt><dd>{x[1]}</dd>{x[2] ? <dd className="note" style={{ fontSize: 14, fontWeight: 400 }}>{x[2]}</dd> : null}</div> : null)}</dl>
-);
-
-const RANGES: [number, string][] = [[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "All"]];
+const RANGES: [number, string][] = [[7, "7D"], [30, "30D"], [90, "90D"], [0, "All"]];
 
 export function RangeSeg() {
   const [ui, setUi] = useUi();
   return (
     <div className="seg" id="range">
-      {RANGES.map(([v, l]) => <button key={v} className={ui.range === v ? "on" : ""} aria-pressed={ui.range === v} onClick={() => setUi({ range: v })}>{l}</button>)}
+      {RANGES.map(([v, l]) => <button key={v} className={ui.range === v ? "on" : ""} onClick={() => setUi({ range: v })}>{l}</button>)}
     </div>
   );
 }
@@ -57,8 +54,8 @@ export function Paged({ head, rows, style }: { head: ReactNode; rows: ReactNode[
       {paged ? (
         <div className="pager">
           <span className="note">{p * PAGE + 1}–{Math.min(rows.length, (p + 1) * PAGE)} of {rows.length}</span>
-          <button className="btn" aria-label="Newer entries" disabled={p === 0} onClick={() => setPage(p - 1)}><Icon n="prev" /></button>
-          <button className="btn" aria-label="Older entries" disabled={p === n - 1} onClick={() => setPage(p + 1)}><Icon n="next" /></button>
+          <button className="btn small" aria-label="Newer entries" disabled={p === 0} onClick={() => setPage(p - 1)}>‹</button>
+          <button className="btn small" aria-label="Older entries" disabled={p === n - 1} onClick={() => setPage(p + 1)}>›</button>
         </div>
       ) : null}
     </>
@@ -68,8 +65,8 @@ export function Paged({ head, rows, style }: { head: ReactNode; rows: ReactNode[
 export const Table = ({ children, className, style }: { children: ReactNode; className?: string; style?: CSSProperties }) =>
   <div className="tablewrap" style={style}><table className={className}><tbody>{children}</tbody></table></div>;
 
-// "Shaded: illness, alcohol" next to a chart title, for the events the chart from fr to to really shows
-export function EventNote({ anns, fr, to }: { anns: Annotation[] | undefined; fr: string; to: string }) {
-  const kinds = [...new Set((anns || []).filter(a => shades([a]).some(s => s.to >= fr && s.from <= to)).map(a => eventName(a.kind)))];
+// "Shaded: illness, alcohol" next to a chart title when events are drawn on it
+export function EventNote({ anns }: { anns: { status: string; kind: string }[] | undefined }) {
+  const kinds = [...new Set((anns || []).filter(a => a.status !== "rejected" && isEvent(a)).map(a => a.kind))];
   return kinds.length ? <span className="note">Shaded: {kinds.join(", ")}</span> : null;
 }

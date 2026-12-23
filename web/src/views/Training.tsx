@@ -4,11 +4,10 @@
 import { useMemo, useRef, useLayoutEffect, useState } from "react";
 import { get } from "../api/client";
 import type { RunDetail, RunsResponse, TrainingResponse, WorkoutSeries } from "../api/types";
-import { EventNote, Kv, Paged, RangeSeg, Totals } from "../components/bits";
+import { EventNote, Kv, Paged, RangeSeg, Table } from "../components/bits";
 import { Chart, ChartBox, Legend, Route } from "../components/Chart";
-import { Facts, RunField } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { PACED, addDays, byKey, fClock, fDay, fDur, fHM, fPace, fShort, fWeek, mean, n0, n1, n2, niceTicksBy, pad2, pct, pick, sgn, shades, today, xDates } from "../lib/format";
+import { PACED, byKey, fClock, fDay, fDur, fHM, fPace, fShort, fWeek, mean, n0, n1, n2, niceTicksBy, pad2, pct, pick, sgn, shades, xDates } from "../lib/format";
 import { rangeDates, useUi, type Ui } from "../ui";
 
 const TYPE: Record<string, string> = { RUNNING: "Run", WALKING: "Walk", STRENGTH_TRAINING: "Strength", TABLE_TENNIS: "Table tennis",
@@ -19,14 +18,10 @@ export async function loadTraining(args: string[], _q: URLSearchParams, ui: Ui) 
   if (args[0] === "w" && args[1]) return loadWorkout(args[1]);
   const [fr, to] = rangeDates(ui);
   const [rs, tr] = await Promise.all([get<RunsResponse>(`/runs?from=${fr}&to=${to}&all_types=true`), get<TrainingResponse>(`/training?from=${fr}&to=${to}`)]);
-  // the last run leads, also when it is older than the range
-  const year = await get<RunsResponse>(`/runs?from=${addDays(today(), -365)}&to=${today()}`).catch(() => null);
-  const run = (year?.runs ?? rs.runs).filter(r => r.type === "RUNNING").pop() ?? null;
-  const series = run ? await get<WorkoutSeries>(`/workout-series/${run.id}`).catch(() => null) : null;
-  return <Training fr={fr} to={to} rs={rs} tr={tr} run={run} series={series} />;
+  return <Training fr={fr} to={to} rs={rs} tr={tr} />;
 }
 
-function Training({ fr, to, rs, tr, run, series }: { fr: string; to: string; rs: RunsResponse; tr: TrainingResponse; run: RunsResponse["runs"][number] | null; series: WorkoutSeries | null }) {
+function Training({ fr, to, rs, tr }: { fr: string; to: string; rs: RunsResponse; tr: TrainingResponse }) {
   const [ui, setUi] = useUi();
   const runs = rs.runs.filter(r => r.type === "RUNNING");
   const list = (ui.runsOnly ? runs : rs.runs).slice().reverse();
@@ -38,12 +33,12 @@ function Training({ fr, to, rs, tr, run, series }: { fr: string; to: string; rs:
     const smap = byKey(tr.strain), xs = xDates(fr, to, tr.strain), sh = shades(tr.annotations);
     const amap = byKey(ac), ax = xDates(fr, ac.length ? ac[ac.length - 1].date : to, ac);
     return {
-      strain: { x: xs, height: 210, y: { min: 0, max: 21, ticks: [0, 7, 14, 21] }, shades: sh, xfmt: fShort, tipx: fDay,
+      strain: { x: xs, height: 180, y: { min: 0, max: 21, ticks: [0, 7, 14, 21] }, shades: sh, xfmt: fShort, tipx: fDay,
         refs: [{ y: 10 }, { y: 14 }, { y: 18 }],
         series: [{ name: "Strain", type: "bar" as const, data: pick(xs, smap, r => r.strain), fmt: n1 }] },
       load: { x: weeks.map(w => w.monday), height: 170, xfmt: fShort, tipx: fWeek, series: [
         { name: "TRIMP / 7", type: "bar" as const, color: "var(--line)", data: weeks.map(w => w.trimp != null ? w.trimp / 7 : null), fmt: n1 },
-        { name: "Fitness", type: "line" as const, color: "var(--data)", width: 2.5, data: weeks.map(w => w.fitness), fmt: n1 },
+        { name: "Fitness", type: "line" as const, data: weeks.map(w => w.fitness), fmt: n1 },
         { name: "Fatigue", type: "line" as const, color: "var(--ink-2)", data: weeks.map(w => w.fatigue), fmt: n1 }] },
       acwr: { x: ax, height: 170, band: { lo: 0.8, hi: 1.3 }, xfmt: fShort, tipx: fDay,
         series: [{ name: "ACWR", type: "line" as const, data: pick(ax, amap, r => r.acwr), fmt: n2 }] },
@@ -52,14 +47,18 @@ function Training({ fr, to, rs, tr, run, series }: { fr: string; to: string; rs:
 
   return (
     <>
-      <div className="head"><h1>Training</h1></div>
-      <RunField run={run} series={series} />
-      <section><div className="head"><h2>Over time</h2><RangeSeg /></div>
-        <Totals items={[["Runs", sum.runs], ["Distance", <>{n1(sum.km)}<small> km</small></>], ["Run time", fHM(sum.minutes)],
-          [<Hint k="easy">Easy, Z1–Z2</Hint>, pct(sum.easy_pct)], ["All workouts", rs.runs.length]]} />
-        <div className="card" style={{ marginTop: 28 }}><div className="chart-title"><h3><Hint k="strain">Daily Strain</Hint></h3><span className="note">Dashed: moderate from 10, high from 14, all out from 18. </span><EventNote anns={tr.annotations} fr={fr} to={to} /></div>
+      <div className="head"><h1>Training</h1><span className="spacer" /><RangeSeg /></div>
+      <div className="grid g5">
+        <div className="card"><div className="label">Runs</div><div className="big">{sum.runs}</div></div>
+        <div className="card"><div className="label">Distance</div><div className="big">{n1(sum.km)}<small> km</small></div></div>
+        <div className="card"><div className="label">Run time</div><div className="big">{fHM(sum.minutes)}</div></div>
+        <div className="card"><div className="label"><Hint k="easy">Easy (Z1–Z2)</Hint></div><div className="big">{sum.easy_pct != null ? Math.round(sum.easy_pct) : "–"}<small>%</small></div></div>
+        <div className="card"><div className="label">Workouts</div><div className="big">{rs.runs.length}</div><div className="note">all types</div></div>
+      </div>
+      <section><div className="card"><div className="chart-title"><h3><Hint k="strain">Daily Strain</Hint></h3><span className="note">dashed: moderate 10, high 14, all out 18</span><EventNote anns={tr.annotations} /></div>
         <Chart id="c-strain" cfg={cfg.strain} /></div></section>
-      <section><div className="head"><h2>Workouts</h2><div className="seg" id="wt">
+      <section><h2>Workouts</h2>
+        <div className="head" style={{ marginBottom: 10 }}><div className="seg" id="wt">
           <button className={!ui.runsOnly ? "on" : ""} onClick={() => setUi({ runsOnly: false })}>All</button>
           <button className={ui.runsOnly ? "on" : ""} onClick={() => setUi({ runsOnly: true })}>Runs</button>
         </div></div>
@@ -76,10 +75,10 @@ function Training({ fr, to, rs, tr, run, series }: { fr: string; to: string; rs:
       </section>
       <section><h2>Weekly load</h2><div className="grid g2">
         <div className="card"><div className="chart-title"><h3><Hint k="fitness">Fitness</Hint> and <Hint k="fatigue">fatigue</Hint></h3></div>
-          <Legend items={[["Fitness (42 d)", "var(--data)"], ["Fatigue (7 d)", "var(--ink-2)"], ["Weekly TRIMP", "var(--line)"]]} /><Chart id="c-load" cfg={cfg.load} /></div>
+          <Legend items={[["Fitness (42 d)", "var(--ink)"], ["Fatigue (7 d)", "var(--ink-2)"], ["Weekly TRIMP", "var(--line)"]]} /><Chart id="c-load" cfg={cfg.load} /></div>
         <ChartBox id="c-acwr" title={<Hint k="acwr">Acute:chronic load</Hint>} now={ac.length ? n2(ac[ac.length - 1].acwr) : ""} sub="from the latest Takeout export" cfg={cfg.acwr} />
       </div>
-        <Paged style={{ marginTop: "var(--gap)" }} head={<tr><th>Week</th><th className="num">Workouts</th><th className="num"><Hint k="trimp">TRIMP</Hint></th><th className="num"><Hint k="fitness">Fitness</Hint></th>
+        <Paged style={{ marginTop: 16 }} head={<tr><th>Week</th><th className="num">Workouts</th><th className="num"><Hint k="trimp">TRIMP</Hint></th><th className="num"><Hint k="fitness">Fitness</Hint></th>
           <th className="num"><Hint k="fatigue">Fatigue</Hint></th><th className="num"><Hint k="form">Form</Hint></th><th className="num"><Hint k="easy">Z1–Z2 (easy)</Hint></th>
           <th className="num">Z1 only</th><th className="num"><Hint k="sri">Sleep regularity</Hint></th></tr>}
           rows={weeks.slice().reverse().map(w => (
@@ -133,10 +132,6 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
   const pace = run && a.km && a.minutes != null ? a.minutes * 60 / a.km : null;
   const splits = g?.km_splits || [];
   const splitHr = splits.some(k => k.avg_hr != null);
-  const timed = splits.filter(k => k.pace_s_per_km).sort((x, y) => x.pace_s_per_km! - y.pace_s_per_km!);
-  const fastest = timed[0], slowest = timed[timed.length - 1];
-  // bars show speed from zero, so their lengths compare honestly
-  const speedW = (p: number | null | undefined) => p && fastest ? fastest.pace_s_per_km! / p * 100 : 0;
   // pace, heart rate and cadence share one time axis; walking breaks (cadence
   // under a jog) are shaded on all three and left out of the running figures
   const hr = s ? s.hr.filter(p => p.s >= 0).map(p => ({ s: p.s, v: p.bpm })) : [];
@@ -169,45 +164,33 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
       const xs = paceS.map(p => p.s);
       out.pace = { ...axis, x: xs, gap: 30, tipExtra: tipWalk(xs),
         y: { invert: true, fmt: fPace, min: pLo, max: pHi, ticks: Array.from({ length: (pHi - pLo) / pStep + 1 }, (_, k) => pLo + k * pStep) },
-        series: [{ name: "pace", type: "line", width: 1.6, data: paceS.map(p => p.v), fmt: (v: number | null) => v ? fPace(v) + " /km" : "stopped" }] };
+        series: [{ name: "pace", type: "line", width: 1.3, data: paceS.map(p => p.v), fmt: (v: number | null) => v ? fPace(v) + " /km" : "stopped" }] };
     }
     if (hr.length) {
       const xs = hr.map(p => p.s), hv = hr.map(p => p.v);
       const hLo = Math.floor(Math.min(...hv) / 20) * 20, hHi = Math.ceil(Math.max(...hv) / 20) * 20;
       out.hr = { ...axis, x: xs, gap: 120, tipExtra: tipWalk(xs), y: { min: hLo, max: hHi, fmt: n0, ticks: niceTicksBy(hLo, hHi, hHi - hLo > 100 ? 40 : 20) },
-        series: [{ name: "heart rate", type: "line", width: 1.6, data: hv, fmt: (v: number | null) => n0(v) + " bpm" }] };
+        series: [{ name: "heart rate", type: "line", width: 1.3, data: hv, fmt: (v: number | null) => n0(v) + " bpm" }] };
     }
     if (cadS.length) {
       const xs = cadS.map(p => p.s);
       out.cad = { ...axis, x: xs, tipExtra: (i: number) => walking(xs[i]) ? `<div><span>walking</span><b>${cadS[i].v} spm</b></div>` : "",
-        series: [{ name: "cadence", type: "line", width: 1.6, data: cadS.map(p => walking(p.s) ? null : p.v), fmt: (v: number | null) => v != null ? v + " spm" : "–" }] };
+        series: [{ name: "cadence", type: "line", width: 1.3, data: cadS.map(p => walking(p.s) ? null : p.v), fmt: (v: number | null) => v != null ? v + " spm" : "–" }] };
     }
     return out as Record<string, Parameters<typeof Chart>[0]["cfg"]>;
   }, [width, s]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
-      <a href="#/training" className="back">Back to Training</a>
-      <div className="head"><h1>{a.name}</h1><span className="sub">{typeName(a.type) === a.name ? "" : typeName(a.type) + ", "}{fDay(a.date)}{g?.start_time ? ", " + fClock(g.start_time) : ""}</span></div>
-      <div className="field run runlead">
-        <div className="txt">
-          <div className="f-head"><h2>{run ? "Distance" : "Time"}</h2></div>
-          <div className="figure">{run ? <>{a.km ? n2(a.km) : "–"}<small>km</small></> : fDur(a.minutes != null ? a.minutes * 60 : null)}</div>
-          {fastest && slowest && splits.length > 2 ? <p className="f-line">Fastest: kilometre {fastest.km} in <b>{fPace(fastest.pace_s_per_km)}</b>. Slowest: kilometre {slowest.km} in {fPace(slowest.pace_s_per_km)}.</p> : null}
-          <Facts items={[
-            run && ["Time", fDur(a.minutes != null ? a.minutes * 60 : null)],
-            run && ["Pace", <>{fPace(pace)}<small>{pace ? " /km" : ""}</small></>],
-            ["Avg heart rate", <>{n0(a.avg_hr)} <small>bpm</small></>],
-            [<Hint k="strain">Strain</Hint>, n1(w.strain)],
-            [<Hint k="trimp">TRIMP</Hint>, n0(a.trimp)]]} />
-        </div>
-        {s?.route ? <div className="map-box"><Route pts={s.route} /></div> : null}
+      <div className="head"><a href="#/training" className="note">‹ Training</a></div>
+      <div className="head"><h1>{a.name}</h1><span className="sub">{typeName(a.type)} · {fDay(a.date)}{g?.start_time ? " · " + fClock(g.start_time) : ""}</span></div>
+      <div className={run ? "grid g5" : "grid g5 three"}>
+        {run ? <div className="card"><div className="label">Distance</div><div className="big">{a.km ? n2(a.km) : "–"}<small>{a.km ? " km" : ""}</small></div></div> : null}
+        <div className="card"><div className="label">Time</div><div className="big">{fDur(a.minutes != null ? a.minutes * 60 : null)}</div></div>
+        {run ? <div className="card"><div className="label">Pace</div><div className="big">{fPace(pace)}<small>{pace ? " /km" : ""}</small></div></div> : null}
+        <div className="card"><div className="label">Avg HR</div><div className="big">{n0(a.avg_hr)}<small> bpm</small></div></div>
+        <div className="card"><div className="label"><Hint k="strain">Strain</Hint></div><div className="big">{n1(w.strain)}</div><div className="note"><Hint k="trimp">TRIMP</Hint> {n0(a.trimp)}</div></div>
       </div>
-      {splits.length ? <section><h2>Kilometre by kilometre</h2><div className="card"><div className="splits">
-        {splits.map(k => <div key={k.km} className={"row" + (k === fastest && splits.length > 1 ? " fast" : "")}><span>{k.km}</span>
-          <span className="bar" style={{ width: `${speedW(k.pace_s_per_km)}%` }} /><span>{fPace(k.pace_s_per_km)} <span className="note">/km</span></span>
-          {splitHr ? <span>{n0(k.avg_hr)} <span className="note">bpm</span></span> : <span />}</div>)}
-      </div><p className="note">Longer bar: faster.</p></div></section> : null}
       <section><div className="card runcharts" ref={box}>
         {run ? <>
           <div className="chart-title"><h3>Pace</h3><span className="now">{runPace.length ? fPace(1000 / mean(runPace)!) + " /km" : ""}</span></div>
@@ -224,10 +207,8 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
       </div></section>
       <section><div className={run ? "grid g3" : "grid g2"}>
         <div className="card"><h3><Hint k="zones">Heart rate zones</Hint></h3>
-          <div className="zones">{w.hr_zones.zones.map(z => { const bpm = zoneBpm(z);
-            return <div className="row" key={z.zone}><b>{z.zone}</b><span className="note">{bpm ? `${bpm} bpm` : ""}</span>
-              <span>{z.pct ? <span className="bar" style={{ display: "block", width: `${z.pct}%` }} /> : null}</span>
-              <span>{z.minutes != null ? <>{n1(z.minutes)} <span className="note">min</span></> : "–"}</span></div>; })}</div>
+          {w.hr_zones.zones.map(z => { const bpm = zoneBpm(z);
+            return <Kv key={z.zone} k={<>{z.zone}{bpm ? <> <span className="note">{bpm} bpm</span></> : null}</>}>{z.minutes != null ? `${n1(z.minutes)} min · ${pct(z.pct)}` : "–"}</Kv>; })}
           {a.max_hr != null ? <Kv k="Max HR">{n0(a.max_hr)} bpm</Kv> : null}</div>
         {run ? <><div className="card"><h3>Efficiency</h3>
           <Kv k={<Hint k="drift">Aerobic decoupling</Hint>}>{a.decoupling_pct != null ? sgn(a.decoupling_pct, 1) + "%" : "–"}</Kv>
@@ -254,6 +235,11 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
           {a.km ? <Kv k="Distance">{n2(a.km)} km</Kv> : null}
           {ms.elevationGainMillimeters ? <Kv k="Elevation gain">{n0(ms.elevationGainMillimeters / 1000)} m</Kv> : null}</div>}
       </div></section>
+      {s?.route ? <section><div className="card"><h3>Route</h3><Route pts={s.route} /></div></section> : null}
+      {splits.length ? <section><h2>Kilometre splits</h2>
+        <Table><tr><th>km</th><th className="num">Pace</th>{splitHr ? <th className="num">Avg HR</th> : null}</tr>
+          {splits.map(k => <tr key={k.km}><td>{k.km}</td><td className="num">{fPace(k.pace_s_per_km)}</td>{splitHr ? <td className="num">{n0(k.avg_hr)}</td> : null}</tr>)}</Table>
+      </section> : null}
       {a.notes || runAnns.length ? <section><h2>Notes</h2>{a.notes ? <p>{a.notes}</p> : null}
         {runAnns.map(x => <p key={x.id} className="note">{x.kind} ({x.status}): {x.note || ""}</p>)}</section> : null}
     </>
