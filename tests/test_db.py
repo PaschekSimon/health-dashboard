@@ -10,6 +10,7 @@ installed (`uv sync --extra turso`).
 import importlib.util
 import os
 import sqlite3
+import time
 from datetime import date, datetime
 
 import pytest
@@ -192,3 +193,28 @@ def test_local_only_pragmas_are_harmless(conn):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript("PRAGMA busy_timeout = 1000; CREATE TABLE IF NOT EXISTS z (a);")
     assert conn.execute("SELECT count(*) FROM z").fetchone() == (0,)
+
+
+@pytest.mark.skipif(not (HAS_LIBSQL and SERVER), reason="no libSQL server (TURSO_TEST_HEALTH_URL)")
+def test_idle_server_connection(opener, monkeypatch):
+    """The server drops a stream after some idle seconds. Reads go on on a
+    new one; pending writes can't be saved, so that is an error, not silence."""
+    if opener.driver != "server":
+        pytest.skip("only a server drops idle connections")
+    idle = float(os.environ.get("TURSO_TEST_IDLE_SECONDS", "15"))
+    c = opener()
+    c.execute("CREATE TABLE q (a)")
+    c.commit()
+    assert c.execute("SELECT count(*) FROM q").fetchone() == (0,)
+    time.sleep(idle)
+    assert c.execute("SELECT count(*) FROM q").fetchone() == (0,)
+    c.execute("INSERT INTO q VALUES (1)")
+    c.commit()
+    time.sleep(idle)
+    c.commit()  # nothing pending: fine
+    c.execute("INSERT INTO q VALUES (2)")
+    time.sleep(idle)
+    with pytest.raises(sqlite3.OperationalError, match="idle too long"):
+        c.execute("INSERT INTO q VALUES (3)")
+    assert c.execute("SELECT a FROM q").fetchall() == [(1,)]
+    c.close()

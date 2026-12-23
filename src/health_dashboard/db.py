@@ -84,8 +84,11 @@ def connect(which: str, readonly: bool = False, *, path: Path | str | None = Non
     url = remote_url(which)
     if url:
         import libsql
-        return LibsqlConnection(libsql.connect(url, auth_token=os.environ.get(TOKEN_ENV, "")),
-                                readonly=readonly, remote=True)
+        token = os.environ.get(TOKEN_ENV, "")
+
+        def open_():
+            return libsql.connect(url, auth_token=token)
+        return LibsqlConnection(open_(), readonly=readonly, remote=True, reopen=open_)
     p = local_path(which, path)
     if os.environ.get(DRIVER_ENV) == "libsql":
         if readonly and not p.is_file():
@@ -278,15 +281,57 @@ class Cursor:
             self._cur.close()
 
 
-class LibsqlConnection:
-    """A libsql connection that behaves like the sqlite3 connections the app used."""
+def _expired(e: Exception) -> bool:
+    return "STREAM_EXPIRED" in str(e) or "stream has expired" in str(e).lower()
 
-    def __init__(self, raw, readonly=False, remote=False):
+
+class LibsqlConnection:
+    """A libsql connection that behaves like the sqlite3 connections the app used.
+
+    Over the network a connection is a Hrana stream, which the server drops
+    after a few seconds without a request (STREAM_EXPIRED); long-lived
+    connections (Context, the API's Db) sit idle that long all the time. When
+    nothing is waiting to be committed, the wrapper opens a new stream and
+    repeats the statement. If writes were pending they are lost, so that
+    raises sqlite3.OperationalError: commit before slow work in between."""
+
+    def __init__(self, raw, readonly=False, remote=False, reopen=None):
         self._raw = raw
+        self._reopen_fn = reopen
         self.readonly = readonly
         self.remote = remote
         self.row_factory = None
         self._closed = False
+        self._dirty = False   # writes since the last commit/rollback
+
+    def _reopen(self):
+        try:
+            self._raw.close()
+        except Exception:
+            pass
+        self._raw = self._reopen_fn()
+        self._dirty = False
+
+    def _run(self, fn, write=False):
+        """fn() against the current raw connection, with the expiry handling above."""
+        try:
+            out = fn()
+        except Exception as e:
+            if not (self.remote and self._reopen_fn and _expired(e)):
+                raise _error(e) from e
+            lost = self._dirty
+            self._reopen()
+            if lost:
+                raise sqlite3.OperationalError(
+                    "the database connection was idle too long inside a transaction, so its "
+                    f"uncommitted writes were dropped ({e})") from e
+            try:
+                out = fn()
+            except Exception as e2:
+                raise _error(e2) from e2
+        if write:
+            self._dirty = True
+        return out
 
     # -- statements ---------------------------------------------------------
     def _check(self, sql: str):
@@ -299,10 +344,8 @@ class LibsqlConnection:
         if self.remote and not self._closed and _LOCAL_ONLY_PRAGMA.match(sql):
             return Cursor(self, rows=[])
         self._check(sql)
-        try:
-            return Cursor(self, self._raw.execute(*_prepare(sql, args)))
-        except Exception as e:
-            raise _error(e) from e
+        sql, params = _prepare(sql, args)
+        return Cursor(self, self._run(lambda: self._raw.execute(sql, params), write=not _READ.match(sql)))
 
     def executemany(self, sql: str, seq):
         self._check(sql)
@@ -311,39 +354,29 @@ class LibsqlConnection:
             sql = prepared[0][0]
         rows = [r for _, r in prepared]
         m = _INSERT.match(sql)
+        total = 0
         if not m or not rows:
-            total = 0
-            try:
-                for r in rows:
-                    total += max(self._raw.execute(sql, r).rowcount, 0)
-            except Exception as e:
-                raise _error(e) from e
+            for r in rows:
+                total += max(self._run(lambda r=r: self._raw.execute(sql, r), write=True).rowcount, 0)
             return Cursor(self, rows=[], rowcount=total)
         head, group, tail = m.groups()
         width = len(rows[0]) or 1
         per = max(1, min(_MAX_ROWS, _MAX_VARS // width))
-        total = 0
-        try:
-            for i in range(0, len(rows), per):
-                chunk = rows[i:i + per]
-                stmt = head + ", ".join([group] * len(chunk)) + tail
-                flat = tuple(v for r in chunk for v in r)
-                total += max(self._raw.execute(stmt, flat).rowcount, 0)
-        except Exception as e:
-            raise _error(e) from e
+        for i in range(0, len(rows), per):
+            chunk = rows[i:i + per]
+            stmt = head + ", ".join([group] * len(chunk)) + tail
+            flat = tuple(v for r in chunk for v in r)
+            total += max(self._run(lambda stmt=stmt, flat=flat: self._raw.execute(stmt, flat), write=True).rowcount, 0)
         return Cursor(self, rows=[], rowcount=total)
 
     def executescript(self, script: str):
         self._check(script)
         if self.remote:
             script = "\n".join(s for s in _split(script) if not _LOCAL_ONLY_PRAGMA.match(s))
-        try:
-            # like sqlite3: commit what is pending first, then run the script as is
-            if self._raw.in_transaction:
-                self._raw.commit()
-            self._raw.executescript(script)
-        except Exception as e:
-            raise _error(e) from e
+        # like sqlite3: commit what is pending first, then run the script as is
+        self.commit()
+        self._run(lambda: self._raw.executescript(script))
+        self._dirty = bool(self._raw.in_transaction)
         return Cursor(self, rows=[])
 
     def cursor(self):
@@ -352,19 +385,22 @@ class LibsqlConnection:
     # -- transactions -------------------------------------------------------
     @property
     def in_transaction(self):
-        return self._raw.in_transaction
+        return self._dirty or self._raw.in_transaction
 
     def commit(self):
-        try:
-            self._raw.commit()
-        except Exception as e:
-            raise _error(e) from e
+        if self._raw.in_transaction or self._dirty:
+            self._run(lambda: self._raw.commit())
+        self._dirty = False
 
     def rollback(self):
         try:
-            self._raw.rollback()
+            if self._raw.in_transaction or self._dirty:
+                self._raw.rollback()
         except Exception as e:
-            raise _error(e) from e
+            if not (self.remote and self._reopen_fn and _expired(e)):
+                raise _error(e) from e
+            self._reopen()   # the server already dropped what was pending
+        self._dirty = False
 
     def close(self):
         if not self._closed:
