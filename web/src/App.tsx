@@ -1,14 +1,16 @@
-// The shell: the floating top bar (brand, tabs, sync) and the routed view.
+// The shell: navigation (a side rail, on a phone a bottom bar), the sync state
+// and the routed view.
 // Routes are hash URLs, the same as the old app's: #/<tab>/<args>?<query>.
 
-import { cloneElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from "react";
+import { cloneElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import { clearCache } from "./api/client";
 import { HintBox, hideHint } from "./components/Hint";
+import { Icon } from "./components/icons";
 import { initSync, setRefresh, startSync, useSyncView } from "./sync";
 import { useUi, type Ui } from "./ui";
 import { VIEWS } from "./views";
 
-export const TABS: [string, string][] = [["dashboard", "Dashboard"], ["recovery", "Recovery"], ["sleep", "Sleep"],
+export const TABS: [string, string][] = [["dashboard", "Today"], ["recovery", "Recovery"], ["sleep", "Sleep"],
   ["activity", "Activity"], ["training", "Training"], ["longterm", "Long-term"]];
 
 export type Loader = (args: string[], q: URLSearchParams, ui: Ui) => Promise<ReactElement>;
@@ -34,7 +36,6 @@ export function App() {
   const last = useRef<Shown | null>(null);
   const seq = useRef(0);
   const keepScroll = useRef(false);
-  const [menuOpen, setMenu] = useState(false);
 
   // refresh after new data: cache dropped, scroll kept
   useEffect(() => setRefresh(() => { keepScroll.current = true; setTick(t => t + 1); }), []);
@@ -50,7 +51,6 @@ export function App() {
     keepScroll.current = false;
     const my = ++seq.current;
     if (refreshing) clearCache();
-    setMenu(false);
     const prev = last.current, argKey = args.join("/");
     const inPage = refreshing || (!!prev && prev.tab === tab && (tab === "dashboard" || tab === "activity" ||
       prev.args === argKey || (tab === "sleep" && args.length > 0 && !!prev.args)));
@@ -85,68 +85,22 @@ export function App() {
     m.classList.add("enter");
   }, [shown]);
 
-  useEffect(() => {
-    document.body.classList.toggle("menu-open", menuOpen);
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
-    document.addEventListener("keydown", esc);
-    return () => document.removeEventListener("keydown", esc);
-  }, [menuOpen]);
-
-  const title = (TABS.find(([k]) => k === tab) || ["", "Dashboard"])[1];
   return (
-    <>
-      <header className="island-wrap">
-        <div className={"island" + (menuOpen ? " open" : "")} id="island">
-          <a className="brand" href="#/dashboard" aria-label="Health, dashboard">
-            <svg className="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" className="mark-track" /><path d="M12 3a9 9 0 0 1 8.2 12.7" className="mark-arc" /></svg>
-            <span>Health</span>
-          </a>
-          <span className="topbar-title" id="topbar-title">{title}</span>
-          <div className="menu" id="side">
-            <Tabs tab={tab} />
-            <SyncBox />
-          </div>
-          <TopDot />
-          <button className="burger" id="menu-btn" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen}
-            aria-controls="side" onClick={() => setMenu(o => !o)}><span /><span /></button>
-        </div>
+    <div className="shell">
+      <header className="rail">
+        <a className="brand" href="#/dashboard">Health</a>
+        <nav id="tabs" aria-label="Sections">
+          {TABS.map(([k, l]) => (
+            <a key={k} href={`#/${k}`} data-tab={k} className={k === tab ? "on" : undefined} aria-current={k === tab ? "page" : undefined}><Icon n={k} />{l}</a>
+          ))}
+        </nav>
+        <SyncBox />
       </header>
-      <main id="view" ref={main}>
+      <main id="view" ref={main} data-tab={shown?.tab}>
         {shown ? cloneElement(shown.el, { key: shown.key }) : <div className="empty">Loading…</div>}
       </main>
       <HintBox />
-    </>
-  );
-}
-
-// The nav is drawn once; a tab change only moves the classes and slides the
-// indicator pill (.ind) under the new link.
-function Tabs({ tab }: { tab: string }) {
-  const nav = useRef<HTMLElement>(null), ind = useRef<HTMLSpanElement>(null);
-  const [ready, setReady] = useState(false);
-  useLayoutEffect(() => {
-    const move = () => {
-      const on = nav.current?.querySelector<HTMLElement>("a.on"), i = ind.current!;
-      if (!on || !on.offsetWidth) { i.style.opacity = "0"; return; }
-      i.style.opacity = "1";
-      i.style.width = on.offsetWidth + "px";
-      i.style.transform = `translateX(${on.offsetLeft}px)`;
-    };
-    move();
-    // place it without travel first, then let later moves glide; re-place when the font or width changes
-    document.fonts?.ready.then(move);
-    addEventListener("resize", move);
-    return () => removeEventListener("resize", move);
-  }, [tab]);
-  useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => setReady(true))); }, []);
-  const link = (k: string, l: string, i: number, title?: string) =>
-    <a key={k} href={`#/${k}`} data-tab={k} style={{ "--i": i } as CSSProperties} title={title}
-      className={k === tab ? "on" : undefined} aria-current={k === tab ? "page" : undefined}>{l}</a>;
-  return (
-    <nav id="tabs" aria-label="Sections" ref={nav} className={ready ? "ready" : undefined}>
-      <span className="ind" aria-hidden="true" ref={ind} />
-      {TABS.map(([k, l], i) => link(k, l, i))}
-    </nav>
+    </div>
   );
 }
 
@@ -155,16 +109,8 @@ function SyncBox() {
   return (
     <div className={"sync" + (s.cls ? " " + s.cls : "")} id="sync">
       <span className="dot" /><span className="txt" id="sync-text" title={s.title}>{s.text}</span>
-      <button className="btn primary cta" id="sync-btn" title="Fetch new data from Google Health now" disabled={s.disabled}
-        onClick={() => startSync("button")}>
-        Sync now<span className="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" /></svg></span>
-      </button>
+      <button className="btn" id="sync-btn" aria-label="Sync now" title="Fetch new data from Google Health now" disabled={s.disabled}
+        onClick={() => startSync("button")}><Icon n="sync" />Sync now</button>
     </div>
   );
-}
-
-// the phone top bar mirrors the sync state in its dot
-function TopDot() {
-  const s = useSyncView();
-  return <span className={"dot" + (s.cls ? " " + s.cls : "")} id="top-dot" title={s.text} />;
 }
