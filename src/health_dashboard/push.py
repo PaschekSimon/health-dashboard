@@ -22,11 +22,11 @@ import argparse
 import base64
 import json
 import os
-import sqlite3
 import time
 from datetime import date, datetime
 from urllib.parse import urlsplit
 
+from . import db
 from .config import get_paths
 
 SCHEMA = """
@@ -53,7 +53,7 @@ def _now():
 
 def connect(paths=None):
     paths = paths or get_paths()
-    conn = sqlite3.connect(paths.health_db, timeout=30)
+    conn = db.connect("health", path=paths.health_db)
     conn.executescript(SCHEMA)
     return conn
 

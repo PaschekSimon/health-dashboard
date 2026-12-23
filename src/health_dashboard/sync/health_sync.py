@@ -33,6 +33,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
+from .. import db
 from ..config import get_paths
 from ..devices import device_name
 from ..google import transport
@@ -373,9 +374,9 @@ def sync_types(conn, types, since: date | None, today: date, first_day: date,
 
 def prune_before_watch(mcp_db, first_day: date) -> int:
     """Delete the phone-only days before `first_day` from the daily cache."""
-    if not mcp_db.exists():
+    if not db.exists("cache", mcp_db):
         return 0
-    conn = sqlite3.connect(mcp_db, timeout=30)
+    conn = db.connect("cache", path=mcp_db)
     try:
         n = 0
         for table in PHONE_TABLES:
@@ -399,7 +400,7 @@ def main(argv=None) -> int:
     paths = get_paths()
     first_day = load_settings(paths).watch_start
     transport.install()
-    conn = sqlite3.connect(paths.health_db)
+    conn = db.connect("health", path=paths.health_db)
     conn.executescript(SCHEMA)
     score_cache.upgrade_triggers(conn)
     failed = False

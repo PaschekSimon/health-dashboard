@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fixture_db import make_fixture  # tests/ is on sys.path (pyproject.toml)
 
-from health_dashboard import appconfig
+from health_dashboard import appconfig, db
 from health_dashboard.analysis.annotation_effects import load_exclusions
 from health_dashboard.config import Paths
 from health_dashboard.context import Context
@@ -34,7 +34,8 @@ def fixture_context(fx, data_dir=None):
     paths = Paths(data=Path(data_dir or fx.dir), mcp_db=fx.mcp_db)
     return Context(paths=paths, watch=fx.watch, watch_start=fx.start,
                    exclusions=load_exclusions(fx.health_db),
-                   health=sqlite3.connect(fx.health_db), mcp=sqlite3.connect(fx.mcp_db), today=fx.today)
+                   health=db.connect("health", path=fx.health_db), mcp=db.connect("cache", path=fx.mcp_db),
+                   today=fx.today)
 
 
 def run_scores(fx, data_dir=None):
@@ -49,7 +50,7 @@ def run_scores(fx, data_dir=None):
 
 
 def read_scores(db_path):
-    conn = sqlite3.connect(db_path)
+    conn = db.connect("health", path=db_path)  # the server instead when TURSO_HEALTH_URL is set
     conn.row_factory = sqlite3.Row
     try:
         return {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY {order}")]

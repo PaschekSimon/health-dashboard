@@ -18,3 +18,34 @@ jobs:
       - run: uv sync --locked --extra dev
       - run: uv run ruff check .
       - run: uv run pytest
+
+  # The same suite through the libsql client (HEALTH_DB_DRIVER=libsql), then the
+  # db tests and the end-to-end run against two local libSQL servers, the
+  # engine Turso runs (src/health_dashboard/db.py).
+  turso:
+    runs-on: ubuntu-latest
+    services:
+      health:
+        image: ghcr.io/tursodatabase/libsql-server:latest
+        ports: ["8080:8080"]
+      cache:
+        image: ghcr.io/tursodatabase/libsql-server:latest
+        ports: ["8081:8080"]
+    env:
+      TURSO_TEST_HEALTH_URL: http://127.0.0.1:8080
+      TURSO_TEST_CACHE_URL: http://127.0.0.1:8081
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra dev --extra turso
+      - name: Wait for the servers
+        run: |
+          for port in 8080 8081; do
+            for i in $(seq 30); do curl -sf "http://127.0.0.1:$port/health" && break; sleep 1; done
+          done
+      - name: Whole suite through the libsql client
+        run: uv run pytest
+        env:
+          HEALTH_DB_DRIVER: libsql
+      - name: Against the libSQL servers
+        run: uv run pytest -s tests/test_db.py tests/test_db_remote.py

@@ -137,6 +137,8 @@ Paths come from environment variables, with defaults for a checkout of this repo
 | `HEALTH_FRONTEND_DIR` | `web/dist/` in the repo | the built web app |
 | `HEALTH_ALLOWED_HOSTS` | | extra host names the API answers to (see below) |
 | `APP_PASSWORD`, `SESSION_SECRET` | | turn on the password login (see [docs/api.md](docs/api.md#login)); unset on the PC |
+| `TURSO_HEALTH_URL`, `TURSO_CACHE_URL` | | use these Turso databases instead of `health.db` / the daily cache (needs `uv sync --extra turso`) |
+| `TURSO_AUTH_TOKEN` | | the Turso token for both |
 
 On a host without a data folder (a cloud function, a CI job) the settings and
 secrets can come from the environment instead. The files stay the fallback, so
@@ -217,6 +219,7 @@ src/health_dashboard/
   cli.py                  the `health` command
   config.py, settings.py  paths (environment) and per-user settings (data/settings.json)
   context.py              what the analyses and scores are passed (paths, watch, exclusions, databases)
+  db.py                   opens the two databases: the local SQLite files, or Turso when TURSO_*_URL is set
   core/                   queries, sync jobs, annotations (shared by the API and the MCP server)
   google/                 Google login, API client, daily cache and its sync (from google-health-mcp)
   sync/                   intraday sync, sync-on-access, Takeout import

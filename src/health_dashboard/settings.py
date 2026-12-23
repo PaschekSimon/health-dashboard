@@ -16,7 +16,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from . import appconfig
+from . import appconfig, db
 from .config import Paths, get_paths
 from .devices import device_name
 
@@ -31,7 +31,7 @@ class UserSettings:
 
 def _first_watch_day(health_db, watch):
     try:
-        conn = sqlite3.connect(health_db.resolve().as_uri() + "?mode=ro", uri=True)
+        conn = db.connect("health", readonly=True, path=health_db)
         try:
             t = conn.execute("SELECT min(t) FROM hr_samples WHERE source = ?", (watch,)).fetchone()[0]
         finally:

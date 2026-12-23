@@ -14,11 +14,10 @@ Pure standard library; the API and the MCP server both use these functions.
 """
 
 import json
-import sqlite3
 from datetime import date, datetime
 
 from ..analysis import annotation_effects as effects
-from ..config import get_paths
+from .. import db
 
 KINDS = effects.KINDS
 STATUSES = ("suggested", "confirmed", "rejected")
@@ -56,7 +55,7 @@ class AnnotationError(ValueError):
 
 def connect(db_path=None):
     """Writable connection to health.db (default: from the environment)."""
-    conn = sqlite3.connect(db_path or get_paths().health_db, timeout=30)
+    conn = db.connect("health", path=db_path)
     conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 

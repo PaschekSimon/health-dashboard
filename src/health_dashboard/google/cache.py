@@ -9,13 +9,13 @@ no longer updated.
 """
 
 import json
-import os
 import sqlite3
 import threading
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+
+from .. import db as dbconn
 
 # Changing this? Every column added to a table an existing cache already has
 # needs an ALTER in MIGRATIONS below, since CREATE TABLE IF NOT EXISTS leaves
@@ -276,11 +276,13 @@ def default_path() -> Path:
     return get_paths().mcp_db
 
 
-def get_db(db_path: Path | str | None = None) -> sqlite3.Connection:
+def get_db(db_path: Path | str | None = None, timeout: float = 30) -> sqlite3.Connection:
     """Open a database connection and ensure the schema exists."""
+    """With TURSO_CACHE_URL set this is the Turso database instead, see db.py."""
     path = Path(db_path) if db_path is not None else default_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=30)
+    if not dbconn.is_remote("cache"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = dbconn.connect("cache", path=path, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     _migrate(conn)
@@ -452,19 +454,10 @@ def record_missing_scopes(conn: sqlite3.Connection, missing: list[str] | None):
 
 
 def open_readonly(path: Path) -> closing:
-    """Open a database with no possibility of creating or altering it.
-
-    The path is percent-encoded because this is a URI, not a filename: an
-    unescaped `#` would start a fragment, so `?mode=ro` would land inside it
-    and be silently ignored - handing back a writable connection to a
-    truncated path. `quote` leaves `/` alone and escapes `#` and `?`.
-
-    Encoding via `os.fsencode` rather than passing the str: a filename holding
-    non-UTF-8 bytes arrives as surrogate escapes, which `quote` refuses. Going
-    through bytes round-trips those unchanged. `Path.as_uri()` is not usable
-    at all here - it rejects relative paths, and GOOGLE_HEALTH_MCP_DB_PATH may be one.
-    """
-    conn = sqlite3.connect(f"file:{quote(os.fsencode(path))}?mode=ro", uri=True)
+    """Open a database with no possibility of creating or altering it
+    (db.connect with readonly=True: a URI with mode=ro locally, writes refused
+    on Turso)."""
+    conn = dbconn.connect("cache", readonly=True, path=path)
     conn.row_factory = sqlite3.Row
     return closing(conn)
 
@@ -477,7 +470,7 @@ def recorded_missing_scopes(path: Path | str | None = None) -> list[str] | None:
     """
     path = Path(path) if path is not None else default_path()
     try:
-        if not path.is_file():
+        if not dbconn.exists("cache", path):
             return None
         with open_readonly(path) as conn:
             row = conn.execute("SELECT missing_scopes FROM authorisation WHERE id = 1").fetchone()
