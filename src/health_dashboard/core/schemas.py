@@ -70,6 +70,7 @@ class SyncStep(Model):
     seconds: float | None = None
     exit: int | None = None
     output_tail: str | None = None
+    rows_written: int | None = Field(None, description="database rows the step wrote (new or changed)")
 
 
 class SyncRun(Model):

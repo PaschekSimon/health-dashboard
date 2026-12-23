@@ -21,6 +21,7 @@ from datetime import date, timedelta
 
 from . import api, auth, config, transport
 from . import cache as db
+from ..writes import report
 from .handlers import GOOGLE_SYNC_HANDLERS, HANDLER_SCOPES
 
 logger = logging.getLogger(__name__)
@@ -242,6 +243,7 @@ def main(argv=None) -> int:
     if missing := db.recorded_missing_scopes():
         print(f"Google has not granted: {', '.join(missing)}. Types needing them are skipped; "
               "run health auth and tick every permission.", file=sys.stderr)
+    report(db.rows_written())
     # rate_limited is transient and heals on the next run, so it isn't a failure.
     failed = [d for d, r in results.items() if r.get("status") in ("auth_error", "error")]
     if failed:

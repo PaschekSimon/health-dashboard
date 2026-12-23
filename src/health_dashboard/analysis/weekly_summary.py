@@ -29,6 +29,7 @@ import time
 from datetime import timedelta
 
 from ..context import Context
+from ..writes import changes, report, sync_table
 from . import baseline as bl
 from . import run_report as rr
 
@@ -138,11 +139,8 @@ def run(ctx):
         })
         monday += timedelta(days=7)
 
-    cols = list(weeks[0])
-    health.execute("DROP TABLE IF EXISTS analysis_weekly")
-    health.execute(f"CREATE TABLE analysis_weekly ({', '.join(c + (' TEXT PRIMARY KEY' if c == 'week' else '') for c in cols)})")
-    health.executemany(f"INSERT INTO analysis_weekly VALUES ({', '.join('?' * len(cols))})",
-                       [tuple(r[c] for c in cols) for r in weeks])
+    # only new, changed or vanished rows are written (sync_table), not the whole table
+    sync_table(health, "analysis_weekly", list(weeks[0]), "week", weeks)
     health.commit()
 
     # n-of-1: the night after day D is keyed D + 1
@@ -167,7 +165,9 @@ def f(v, spec):
 
 def main(argv=None):
     with Context.open() as ctx:
+        start = changes(ctx.health)
         weeks, effects, late_days = run(ctx)
+        written = changes(ctx.health) - start
     print("week      workouts  TRIMP  fitness fatigue  form  easy<1st easy<vig   SRI  P(same)")
     for w in weeks:
         print(f"{w['week']}  {w['workouts']:>5} {w['trimp']:7.0f} {w['fitness']:8.1f} {w['fatigue']:7.1f} "
@@ -179,6 +179,7 @@ def main(argv=None):
         print(f"  {label:38} {OUTCOMES[key]:15} {f(diff, '+6.2f'):>6}  {ci:18} n={na}/{nb}")
     print(f"\nLate sessions found on: {', '.join(sorted(d.isoformat() for d in late_days)) or 'none'}"
           " (illness nights are excluded from that comparison).")
+    report(written)
 
 
 if __name__ == "__main__":
