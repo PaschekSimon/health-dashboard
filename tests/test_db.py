@@ -218,3 +218,11 @@ def test_idle_server_connection(opener, monkeypatch):
         c.execute("INSERT INTO q VALUES (3)")
     assert c.execute("SELECT a FROM q").fetchall() == [(1,)]
     c.close()
+
+
+def test_total_changes_counts_trigger_rows(conn):
+    start = conn.total_changes
+    conn.executemany("INSERT INTO t (day, v) VALUES (?, ?)", [("a", 1), ("b", 2)])
+    conn.execute("UPDATE t SET v = 5 WHERE day = 'a'")
+    conn.commit()
+    assert conn.total_changes - start == 5   # 2 rows + 2 trigger rows + 1 update

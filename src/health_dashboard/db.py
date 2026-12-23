@@ -303,6 +303,9 @@ class LibsqlConnection:
         self.row_factory = None
         self._closed = False
         self._dirty = False   # writes since the last commit/rollback
+        # total_changes across reopened streams: what earlier streams wrote,
+        # the stream's own count when last read, rows written since then
+        self._base = self._snap = self._since = 0
 
     def _reopen(self):
         try:
@@ -311,6 +314,8 @@ class LibsqlConnection:
             pass
         self._raw = self._reopen_fn()
         self._dirty = False
+        self._base += self._snap + self._since
+        self._snap = self._since = 0
 
     def _run(self, fn, write=False):
         """fn() against the current raw connection, with the expiry handling above."""
@@ -331,6 +336,7 @@ class LibsqlConnection:
                 raise _error(e2) from e2
         if write:
             self._dirty = True
+            self._since += max(getattr(out, "rowcount", 0) or 0, 0)
         return out
 
     # -- statements ---------------------------------------------------------
@@ -381,6 +387,17 @@ class LibsqlConnection:
 
     def cursor(self):
         return _CursorFactory(self)
+
+    @property
+    def total_changes(self):
+        """Rows written by this connection, triggers included, like sqlite3's
+        (writes.changes reports it per sync step: the early warning for Turso's
+        monthly write limit). One query; counts across reopened streams."""
+        if self._closed:
+            raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        n = self._run(lambda: self._raw.execute("SELECT total_changes()").fetchone()[0])
+        self._snap, self._since = n, 0
+        return self._base + n
 
     # -- transactions -------------------------------------------------------
     @property

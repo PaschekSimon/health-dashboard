@@ -25,8 +25,9 @@ from fastapi.testclient import TestClient
 from fixture_db import make_fixture
 from test_db import wipe
 
-from health_dashboard import auth, db, push
+from health_dashboard import auth, db, push, writes
 from health_dashboard.analysis import daily_check, run_report, weekly_summary
+from health_dashboard.scores import healthspan, recovery, strain
 from health_dashboard.core import annotations as ann
 from health_dashboard.core import jobs
 from health_dashboard.google import cache as gcache
@@ -161,3 +162,17 @@ def test_daily_cache_writers(remote):
     conn.commit()
     assert conn.execute("SELECT resting_hr FROM heart_rate WHERE date = '2030-01-01'").fetchone()["resting_hr"] == 51
     conn.close()
+
+
+def test_recompute_writes_almost_nothing(remote):
+    """Re-scoring unchanged data writes (nearly) no rows on the server either,
+    and the write count works there: the early warning for Turso's limit."""
+    fx, _ = remote
+    with fixture_context(fx) as ctx:
+        start = writes.changes(ctx.health)
+        strain.compute(ctx, verbose=False)
+        recovery.compute(ctx, verbose=False)
+        healthspan.compute(ctx, verbose=False)
+        ctx.health.commit()
+        written = writes.changes(ctx.health) - start
+    assert 0 <= written < 1000
