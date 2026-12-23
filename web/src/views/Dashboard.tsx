@@ -7,7 +7,7 @@ import { DateNav } from "../components/bits";
 import { Checkin } from "../components/Checkin";
 import { AgeScale, DayHeart, Facts, HS, NightField, RunField, Scale, Signals, StepFacts, hsParts } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { STEP_GOAL, addDays, daysAgo, eventName, fDay, fHM, isEvent, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
+import { STEP_GOAL, addDays, eventName, fDay, fHM, isEvent, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
 import type { Ui } from "../ui";
 
 const ZN: Record<string, string> = { rhr: "resting HR", ln_rmssd: "HRV", nrem_hr: "non-REM HR", breathing: "breathing rate",
@@ -97,7 +97,7 @@ function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
             : <p className="note">No score for this day yet.</p>}
         </a>
         {run.run && run.run.date >= mondayOf(d) ? <RunField run={run.run} series={run.series} foot={<>{isToday ? "This week" : "That week"}: {rw.runs} {rw.runs === 1 ? "run" : "runs"}{rw.runs ? <>, {n1(rw.km)} km in {fHM(rw.minutes)}{rw.easy_pct != null ? <>, {pct(rw.easy_pct)} <Hint k="easy">easy</Hint></> : null}</> : null}</>} />
-          : <WeekField d={d} week={week} lastRun={run.run} />}
+          : <WeekField d={d} week={week} />}
         {lt ? <Age lt={lt} d={d} variant={variant} /> : null}
       </div>
 
@@ -106,28 +106,21 @@ function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
   );
 }
 
-// In place of the last run once its week is over: the week's training so far,
-// Active Zone Minutes against the weekly 150 and the workouts done.
-const AZM_WEEK = 150;
-
-function WeekField({ d, week, lastRun }: { d: string; week: Week; lastRun: RunsResponse["runs"][number] | null }) {
-  const isToday = d === today();
-  const azm = week.days.reduce((a, r) => a + (r.azm ?? 0), 0);
-  const stepDays = week.days.filter(r => r.steps != null && (r.date < today() || week.days.length === 1));
-  const steps = stepDays.length ? stepDays.reduce((a, r) => a + (r.steps ?? 0), 0) / stepDays.length : null;
-  const left = Math.max(0, AZM_WEEK - azm), daysLeft = 7 - week.days.length + 1;
-  const line = azm >= AZM_WEEK ? "the weekly 150 reached" : `${n0(left)} to go for the weekly 150` + (daysLeft > 1 ? `, about ${n0(left / daysLeft)} a day` : "");
-  const w = week.workouts;
+// In place of the last run once its week is over: steps a day against the
+// goal and the week's workouts.
+function WeekField({ d, week }: { d: string; week: Week }) {
+  // today only counts once it is over, unless it is the week's only day
+  const days = week.days.filter(r => r.steps != null && (r.date < today() || week.days.length === 1));
+  const steps = days.length ? Math.round(days.reduce((a, r) => a + (r.steps ?? 0), 0) / days.length) : null;
+  const w = week.workouts, max = STEP_GOAL * 1.4;
   return (
     <a className="field run" href={`#/activity/${d}`}>
-      <div className="f-head"><h2>{isToday ? "This week" : "That week"}</h2><span>since {fDay(mondayOf(d))}</span></div>
-      <div className="figure">{n0(azm)}<small><Hint k="azm">Active Zone Minutes</Hint></small></div>
-      <p className="f-line">{line}</p>
-      <Scale value={Math.min(azm, AZM_WEEK * 1.4)} max={AZM_WEEK * 1.4} target={{ low: AZM_WEEK, high: AZM_WEEK * 1.4 }} />
-      <div style={{ marginTop: 10 }}><Facts items={[
-        ["Workouts", w.length ? <>{w.length} <small>{[...new Set(w.map(x => x.name))].join(", ")}</small></> : "none yet"],
-        steps != null && ["Steps", <>{n0(steps)} <small>a day, goal {n0(STEP_GOAL)}</small></>]]} /></div>
-      <div className="f-foot">{lastRun ? <>Last run {fDay(lastRun.date)}, {daysAgo(lastRun.date)}{lastRun.km ? `, ${n1(lastRun.km)} km` : ""}</> : "No runs recorded yet."}</div>
+      <div className="f-head"><h2>{d === today() ? "This week" : "That week"}</h2><span>since {fDay(mondayOf(d))}</span></div>
+      <div className="figure">{n0(steps)}<small>steps a day</small></div>
+      <p className="f-line">{steps == null ? "No steps recorded yet." : steps >= STEP_GOAL ? `past your ${n0(STEP_GOAL)} goal` : `${n0(STEP_GOAL - steps)} below your ${n0(STEP_GOAL)} goal`}</p>
+      <Scale value={steps} max={max} target={{ low: STEP_GOAL, high: max }} />
+      <div className="f-foot" style={{ color: "var(--fg)" }}><Facts items={[
+        ["Workouts", w.length ? <>{w.length} <small>{[...new Set(w.map(x => x.name))].join(", ")}</small></> : "none yet"]]} /></div>
     </a>
   );
 }
