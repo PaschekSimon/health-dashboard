@@ -1,6 +1,7 @@
 // Training: daily Strain, every workout, weekly load, personal records.
 // #/training/w/<id> opens one workout.
 
+import { Icon } from "../components/icons";
 import { useMemo, useRef, useLayoutEffect, useState } from "react";
 import { get } from "../api/client";
 import type { RunDetail, RunsResponse, TrainingResponse, WorkoutSeries } from "../api/types";
@@ -187,7 +188,7 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
 
   return (
     <>
-      <a href="#/training" className="back">Back to Training</a>
+      <a href="#/training" className="back"><Icon n="prev" />Back to Training</a>
       <div className="head"><h1>{a.name}</h1><span className="sub">{typeName(a.type) === a.name ? "" : typeName(a.type) + ", "}{fDay(a.date)}{g?.start_time ? ", " + fClock(g.start_time) : ""}</span></div>
       <div className="field run runlead">
         <div className="txt">
@@ -203,11 +204,6 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
         </div>
         {s?.route ? <div className="map-box"><Route pts={s.route} /></div> : null}
       </div>
-      {splits.length ? <section><h2>Kilometre by kilometre</h2><div className="card"><div className="splits">
-        {splits.map(k => <div key={k.km} className={"row" + (k === fastest && splits.length > 1 ? " fast" : "")}><span>{k.km}</span>
-          <span className="bar" style={{ width: `${speedW(k.pace_s_per_km)}%` }} /><span>{fPace(k.pace_s_per_km)} <span className="note">/km</span></span>
-          {splitHr ? <span>{n0(k.avg_hr)} <span className="note">bpm</span></span> : <span />}</div>)}
-      </div><p className="note">Longer bar: faster.</p></div></section> : null}
       <section><div className="card runcharts" ref={box}>
         {run ? <>
           <div className="chart-title"><h3>Pace</h3><span className="now">{runPace.length ? fPace(1000 / mean(runPace)!) + " /km" : ""}</span></div>
@@ -254,6 +250,11 @@ function Workout({ w, s }: { w: RunDetail; s: WorkoutSeries | null }) {
           {a.km ? <Kv k="Distance">{n2(a.km)} km</Kv> : null}
           {ms.elevationGainMillimeters ? <Kv k="Elevation gain">{n0(ms.elevationGainMillimeters / 1000)} m</Kv> : null}</div>}
       </div></section>
+      {splits.length ? <section><h2>Kilometre by kilometre</h2><div className="card"><div className="splits">
+        {splits.map(k => <div key={k.km} className={"row" + (k === fastest && splits.length > 1 ? " fast" : "")}><span>{k.km}</span>
+          <span className="bar" style={{ width: `${speedW(k.pace_s_per_km)}%` }} /><span>{fPace(k.pace_s_per_km)} <span className="note">/km</span></span>
+          {splitHr ? <span>{n0(k.avg_hr)} <span className="note">bpm</span></span> : <span />}</div>)}
+      </div><p className="note">Longer bar: faster.</p></div></section> : null}
       {a.notes || runAnns.length ? <section><h2>Notes</h2>{a.notes ? <p>{a.notes}</p> : null}
         {runAnns.map(x => <p key={x.id} className="note">{x.kind} ({x.status}): {x.note || ""}</p>)}</section> : null}
     </>

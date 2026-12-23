@@ -244,7 +244,48 @@ function render(root, cfg) {
     for (const p of peers()) p._hoverAt(cfg.numeric ? xs[i] : null);
   });
   ov.addEventListener("mouseleave", () => { hide(); for (const p of peers()) p._hoverAt(null); });
-  if (cfg.onClick) ov.addEventListener("click", e => cfg.onClick(idxAt(pos(e))));
+  let scrubbed = false;
+  if (cfg.onClick) ov.addEventListener("click", e => { if (scrubbed) { scrubbed = false; return; } cfg.onClick(idxAt(pos(e))); });
+
+  // touch: hold a moment, then slide to step through the bars one by one.
+  // A quick swipe still scrolls the page. The finger moves at least SLOW px
+  // per bar, so dense charts (All) can be read bar by bar; lift and hold again
+  // to go further.
+  const HOLD = 220, SLOW = 7;
+  let t = null;
+  const peerAt = i => { for (const p of peers()) p._hoverAt(cfg.numeric ? xs[i] : null); };
+  ov.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return;
+    const x0 = e.touches[0].clientX, y0 = e.touches[0].clientY;
+    t = { x0, y0, on: false, i0: 0, i: -1 };
+    t.timer = setTimeout(() => {
+      if (!t) return;
+      t.on = true; t.i0 = t.i = idxAt(x0 - svg.getBoundingClientRect().left);
+      show(t.i); peerAt(t.i);
+      if (navigator.vibrate) navigator.vibrate(8);
+    }, HOLD);
+  }, { passive: true });
+  ov.addEventListener("touchmove", e => {
+    if (!t) return;
+    const p = e.touches[0];
+    if (!t.on) {   // moved before the hold: a scroll, leave it to the page
+      if (Math.abs(p.clientX - t.x0) > 8 || Math.abs(p.clientY - t.y0) > 8) { clearTimeout(t.timer); t = null; }
+      return;
+    }
+    e.preventDefault();
+    const per = Math.max(SLOW, cfg.numeric ? iw / Math.max(1, n - 1) : step);
+    const i = Math.max(0, Math.min(n - 1, t.i0 + Math.round((p.clientX - t.x0) / per)));
+    if (i !== t.i) { t.i = i; show(i); peerAt(i); }
+  }, { passive: false });
+  const end = () => {
+    if (!t) return;
+    clearTimeout(t.timer);
+    if (t.on) { scrubbed = true; setTimeout(() => { scrubbed = false; }, 400); hide(); peerAt(null); }
+    t = null;
+  };
+  ov.addEventListener("touchend", end);
+  ov.addEventListener("touchcancel", end);
+  ov.addEventListener("contextmenu", e => { if (t && t.on) e.preventDefault(); });
 }
 
 // Hypnogram: one lane per sleep stage (awake on top, deep at the bottom),

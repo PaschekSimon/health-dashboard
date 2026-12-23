@@ -146,7 +146,7 @@ function Night({ d, sl, e }: { d: string; sl: SleepResponse; e: Ex }) {
   useEffect(() => { prefetch(...[prev, next].filter((n): n is string => !!n).flatMap(nightPaths)); }, [prev, next]);
   return (
     <>
-      <a href="#/sleep" className="back">Back to Sleep</a>
+      <a href="#/sleep" className="back"><Icon n="prev" />Back to Sleep</a>
       <div className="head"><h1>{fDay(d)}</h1>
         <div className="datenav">
           <button className="btn" id="prev" aria-label="Previous night" disabled={!prev} onClick={() => go(prev)}><Icon n="prev" /></button>

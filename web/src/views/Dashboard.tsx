@@ -2,12 +2,12 @@
 // the last run and the healthspan age. #/dashboard/<date>, today by default.
 
 import { get, prefetch } from "../api/client";
-import type { DashboardResponse, DayDetail, ExplainSleep, LongtermResponse, RunsResponse, WorkoutSeries } from "../api/types";
+import type { ActivityResponse, DashboardResponse, DayDetail, ExplainSleep, LongtermResponse, RunsResponse, WorkoutSeries } from "../api/types";
 import { DateNav } from "../components/bits";
 import { Checkin } from "../components/Checkin";
-import { AgeScale, DayHeart, HS, NightField, RunField, Scale, Signals, StepFacts, hsParts } from "../components/fields";
+import { AgeScale, DayHeart, Facts, HS, NightField, RunField, Scale, Signals, StepFacts, hsParts } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { addDays, eventName, fDay, fHM, isEvent, n0, n1, pct, sgn, today } from "../lib/format";
+import { STEP_GOAL, addDays, daysAgo, eventName, fDay, fHM, isEvent, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
 import type { Ui } from "../ui";
 
 const ZN: Record<string, string> = { rhr: "resting HR", ln_rmssd: "HRV", nrem_hr: "non-REM HR", breathing: "breathing rate",
@@ -20,21 +20,26 @@ const quiet = <T,>(p: Promise<T>) => p.catch(() => null);   // a missing extra l
 export async function loadDashboard(args: string[], _q: URLSearchParams, ui: Ui) {
   const d = args[0] || today();
   const runsPath = `/runs?from=${addDays(today(), -365)}&to=${today()}`;
+  const mon = mondayOf(d);
   const lastRun = quiet(get<RunsResponse>(runsPath)).then(async rs => {
     const run = rs?.runs.filter(r => r.type === "RUNNING" && r.date <= d).pop() ?? null;
-    return { run, series: run ? await quiet(get<WorkoutSeries>(`/workout-series/${run.id}`)) : null };
+    // the run's own card only in its week; after that the week's card takes the place
+    return { run, series: run && run.date >= mon ? await quiet(get<WorkoutSeries>(`/workout-series/${run.id}`)) : null };
   });
-  const [dash, night, day, run, lt] = await Promise.all([get<DashboardResponse>(`/dashboard?date=${d}`),
-    quiet(get<ExplainSleep>(`/explain/sleep?date=${d}`)), quiet(get<DayDetail>(`/day/${d}`)), lastRun, quiet(get<LongtermResponse>("/longterm"))]);
+  const week = Promise.all([quiet(get<ActivityResponse>(`/activity?from=${mon}&to=${d}`)),
+    quiet(get<RunsResponse>(`/runs?from=${mon}&to=${d}&all_types=true`))]).then(([ac, rs]) => ({ days: ac?.days ?? [], workouts: rs?.runs ?? [] }));
+  const [dash, night, day, run, lt, wk] = await Promise.all([get<DashboardResponse>(`/dashboard?date=${d}`),
+    quiet(get<ExplainSleep>(`/explain/sleep?date=${d}`)), quiet(get<DayDetail>(`/day/${d}`)), lastRun, quiet(get<LongtermResponse>("/longterm")), week]);
   const near = [addDays(d, -1), ...(d < today() ? [addDays(d, 1)] : [])];
   prefetch(...near.flatMap(x => [`/dashboard?date=${x}`, `/explain/sleep?date=${x}`, `/day/${x}`]));
-  return <Dashboard d={d} dash={dash} night={night} day={day} run={run} lt={lt} variant={ui.hsVariant} />;
+  return <Dashboard d={d} dash={dash} night={night} day={day} run={run} week={wk} lt={lt} variant={ui.hsVariant} />;
 }
 
 type Props = { d: string; dash: DashboardResponse; night: ExplainSleep | null; day: DayDetail | null;
-  run: { run: RunsResponse["runs"][number] | null; series: WorkoutSeries | null }; lt: LongtermResponse | null; variant: string };
+  run: { run: RunsResponse["runs"][number] | null; series: WorkoutSeries | null }; week: Week; lt: LongtermResponse | null; variant: string };
+type Week = { days: ActivityResponse["days"]; workouts: RunsResponse["runs"] };
 
-function Dashboard({ d, dash, night, day, run, lt, variant }: Props) {
+function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
   const rec = dash.recovery, sp = dash.sleep.performance, sg = dash.sleep.google;
   const st = dash.strain.today, tgt = dash.strain.target, act = dash.google_daily_activity;
   const rw = dash.running_week, dc = dash.daily_check;
@@ -64,7 +69,7 @@ function Dashboard({ d, dash, night, day, run, lt, variant }: Props) {
   return (
     <>
       <div className="head answer">
-        <div><h1>{headline}</h1><div className="sub" style={{ marginTop: 8 }}>{isToday ? `Today, ${fDay(d)}` : fDay(d)}{rec?.provisional ? ". Provisional: baseline still short" : ""}</div></div>
+        <div><h1>{headline}</h1>{rec?.provisional ? <div className="sub" style={{ marginTop: 8 }}>Provisional: baseline still short</div> : null}</div>
         <DateNav day={d} go={x => { location.hash = `#/dashboard/${x}`; }} onToday={() => { location.hash = "#/dashboard"; }} />
       </div>
       {dash.checkin ? <Checkin key={`${dash.checkin.night}-${dash.checkin.mode}-${dash.checkin.answer?.id ?? ""}`} c={dash.checkin} /> : warn}
@@ -88,15 +93,42 @@ function Dashboard({ d, dash, night, day, run, lt, variant }: Props) {
             { key: "hrv", label: <Hint k="hrv">HRV</Hint>, value: <>{n0(rec.google_rmssd ?? rec.hrv_ms)} <small>ms</small></>, z: rec.z_hrv },
             { key: "rhr", label: <Hint k="rhr">Resting HR</Hint>, value: <>{n0(rec.rhr)} <small>bpm</small></>, z: rec.z_rhr },
             { key: "sleep", label: <Hint k="sleep_perf">Sleep</Hint>, value: pct(rec.sleep_performance), z: rec.z_sleep },
-            { key: "resp", label: <Hint k="breathing">Breathing</Hint>, value: <>{n1(rec.breathing)} <small>/min</small></>, z: rec.z_resp }]} />
+            { key: "resp", label: <Hint k="breathing">Breathing</Hint>, value: <>{n1(rec.breathing)} <small>/min</small></>, z: rec.z_resp }]} noKey />
             : <p className="note">No score for this day yet.</p>}
         </a>
-        <RunField run={run.run} series={run.series} foot={<>{isToday ? "This week" : "That week"}: {rw.runs} {rw.runs === 1 ? "run" : "runs"}{rw.runs ? <>, {n1(rw.km)} km in {fHM(rw.minutes)}{rw.easy_pct != null ? <>, {pct(rw.easy_pct)} <Hint k="easy">easy</Hint></> : null}</> : null}</>} />
+        {run.run && run.run.date >= mondayOf(d) ? <RunField run={run.run} series={run.series} foot={<>{isToday ? "This week" : "That week"}: {rw.runs} {rw.runs === 1 ? "run" : "runs"}{rw.runs ? <>, {n1(rw.km)} km in {fHM(rw.minutes)}{rw.easy_pct != null ? <>, {pct(rw.easy_pct)} <Hint k="easy">easy</Hint></> : null}</> : null}</>} />
+          : <WeekField d={d} week={week} lastRun={run.run} />}
         {lt ? <Age lt={lt} d={d} variant={variant} /> : null}
       </div>
 
       {ann.length ? <p className="note">Events: {ann.map(a => `${eventName(a.kind)}${a.note ? ", " + a.note : ""}`).join("; ")}</p> : null}
     </>
+  );
+}
+
+// In place of the last run once its week is over: the week's training so far,
+// Active Zone Minutes against the weekly 150 and the workouts done.
+const AZM_WEEK = 150;
+
+function WeekField({ d, week, lastRun }: { d: string; week: Week; lastRun: RunsResponse["runs"][number] | null }) {
+  const isToday = d === today();
+  const azm = week.days.reduce((a, r) => a + (r.azm ?? 0), 0);
+  const stepDays = week.days.filter(r => r.steps != null && (r.date < today() || week.days.length === 1));
+  const steps = stepDays.length ? stepDays.reduce((a, r) => a + (r.steps ?? 0), 0) / stepDays.length : null;
+  const left = Math.max(0, AZM_WEEK - azm), daysLeft = 7 - week.days.length + 1;
+  const line = azm >= AZM_WEEK ? "the weekly 150 reached" : `${n0(left)} to go for the weekly 150` + (daysLeft > 1 ? `, about ${n0(left / daysLeft)} a day` : "");
+  const w = week.workouts;
+  return (
+    <a className="field run" href={`#/activity/${d}`}>
+      <div className="f-head"><h2>{isToday ? "This week" : "That week"}</h2><span>since {fDay(mondayOf(d))}</span></div>
+      <div className="figure">{n0(azm)}<small><Hint k="azm">Active Zone Minutes</Hint></small></div>
+      <p className="f-line">{line}</p>
+      <Scale value={Math.min(azm, AZM_WEEK * 1.4)} max={AZM_WEEK * 1.4} target={{ low: AZM_WEEK, high: AZM_WEEK * 1.4 }} />
+      <div style={{ marginTop: 10 }}><Facts items={[
+        ["Workouts", w.length ? <>{w.length} <small>{[...new Set(w.map(x => x.name))].join(", ")}</small></> : "none yet"],
+        steps != null && ["Steps", <>{n0(steps)} <small>a day, goal {n0(STEP_GOAL)}</small></>]]} /></div>
+      <div className="f-foot">{lastRun ? <>Last run {fDay(lastRun.date)}, {daysAgo(lastRun.date)}{lastRun.km ? `, ${n1(lastRun.km)} km` : ""}</> : "No runs recorded yet."}</div>
+    </a>
   );
 }
 

@@ -15,6 +15,9 @@ export const TABS: [string, string][] = [["dashboard", "Today"], ["recovery", "R
 
 export type Loader = (args: string[], q: URLSearchParams, ui: Ui) => Promise<ReactElement>;
 
+const LEAVE = 130;   // ms the old view takes to fade out; the new one's fade in is main.enter in style.css
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const hash = () => location.hash;
 const onHash = (l: () => void) => { addEventListener("hashchange", l); return () => removeEventListener("hashchange", l); };
 
@@ -36,14 +39,15 @@ export function App() {
   const last = useRef<Shown | null>(null);
   const seq = useRef(0);
   const keepScroll = useRef(false);
+  const leaving = useRef<Animation | null>(null);
 
   // refresh after new data: cache dropped, scroll kept
   useEffect(() => setRefresh(() => { keepScroll.current = true; setTick(t => t + 1); }), []);
   useEffect(initSync, []);
 
   // A navigation keeps the current view on screen until the next one has its
-  // data, then swaps in one step. A new tab or page arrives with a short fade
-  // from the top; a change within the page (another day, range or filter)
+  // data. For a new tab or page it then fades out and the next one fades in
+  // from the top, rising slightly; a change within the page (another day, range or filter)
   // swaps in place: same scroll position, no fade, focus kept. Only a slow load
   // dims the old view; only the very first load shows "Loading…".
   useEffect(() => {
@@ -52,12 +56,17 @@ export function App() {
     const my = ++seq.current;
     if (refreshing) clearCache();
     const prev = last.current, argKey = args.join("/");
-    const inPage = refreshing || (!!prev && prev.tab === tab && (tab === "dashboard" || tab === "activity" ||
-      prev.args === argKey || (tab === "sleep" && args.length > 0 && !!prev.args)));
+    const inPage = !!prev && prev.tab === tab && (tab === "dashboard" || tab === "activity" ||
+      prev.args === argKey || (tab === "sleep" && args.length > 0 && !!prev.args));
     const slow = setTimeout(() => main.current?.classList.add("busy"), inPage ? 400 : 250);
-    const swap = (el: ReactElement) => {
+    const swap = async (el: ReactElement) => {
       if (my !== seq.current) return;   // a newer navigation won
       clearTimeout(slow);
+      if (!inPage && prev && main.current && !calm()) {
+        leaving.current = main.current.animate({ opacity: 0 }, { duration: LEAVE, easing: "ease-out", fill: "forwards" });
+        await new Promise(done => setTimeout(done, LEAVE));   // a timer: animations stand still in a hidden window
+        if (my !== seq.current) return;
+      }
       hideHint();
       const next = { tab, args: argKey, el, inPage, key: (prev?.key ?? 0) + (inPage ? 0 : 1),
         y: window.scrollY, focus: document.activeElement?.id };
@@ -68,13 +77,18 @@ export function App() {
       swap(<div className="err-box">Couldn't load this view.<br /><span className="note">{e.message}</span></div>);
       console.error(e);
     });
-    return () => clearTimeout(slow);
+    return () => {
+      clearTimeout(slow);
+      leaving.current?.reverse();   // left again while fading out: the old view comes back until the newer one is ready
+    };
   }, [h, ui.range, tick]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const m = main.current;
     if (!shown || !m) return;
     m.classList.remove("busy", "enter");
+    leaving.current?.cancel();
+    leaving.current = null;
     if (shown.inPage) {
       window.scrollTo(0, shown.y);
       if (shown.focus && document.activeElement?.id !== shown.focus) document.getElementById(shown.focus)?.focus({ preventScroll: true });

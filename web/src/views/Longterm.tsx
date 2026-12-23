@@ -3,6 +3,7 @@
 // #/longterm/vo2max and #/longterm/healthspan open the VO2 max and Healthspan
 // age histories.
 
+import { Icon } from "../components/icons";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { get, send } from "../api/client";
 import type { AnnotationResult, Ecg, LongtermResponse, Meta } from "../api/types";
@@ -193,7 +194,7 @@ function Vo2({ lt, range: [fr, to] }: { lt: LongtermResponse; range: [string, st
   }, [lt, fr, to, week]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <a href="#/longterm" className="back">Back to Long-term</a>
+      <a href="#/longterm" className="back"><Icon n="prev" />Back to Long-term</a>
       <div className="head"><h1>VO2 max</h1><span className="sub"><Hint k="vo2_source">Google daily estimate</Hint>, ml/kg/min</span><span className="spacer" /><RangeSeg /></div>
       <Totals items={[
         stat(<Hint k="vo2max">Current</Hint>, last, last ? <>{fShort(last.date)}{last.cardio_fitness_level ? <>, <Hint k="vo2_level">{lower(last.cardio_fitness_level)}</Hint></> : null}</> : ""),
@@ -236,7 +237,7 @@ function HsHistory({ lt, range: [fr, to] }: { lt: LongtermResponse; range: [stri
   }, [lt, fr, to, v, week]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <a href="#/longterm" className="back">Back to Long-term</a>
+      <a href="#/longterm" className="back"><Icon n="prev" />Back to Long-term</a>
       <div className="head"><h1>Healthspan age</h1><span className="sub"><Hint k="hs_history">Computed daily</Hint>, in years</span><span className="spacer" /><RangeSeg /></div>
       <Totals items={[
         stat(<Hint k="healthspan">Current</Hint>, last, last ? <>{fShort(last.date)}{actual != null ? `, you are ${n0(+actual)}` : ""}</> : ""),

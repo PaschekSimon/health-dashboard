@@ -15,10 +15,12 @@ export const BandDot = ({ band }: { band?: string | null }) => <span className={
 export function DateNav({ day, go, onToday }: { day: string; go: (d: string) => void; onToday?: () => void }) {
   return (
     <div className="datenav">
+      {/* left of the arrows and only hidden on today, so the arrows stay put while you step through days */}
+      {onToday ? <button className="btn" id="tod" onClick={onToday} style={day < today() ? undefined : { visibility: "hidden" }}
+        aria-hidden={day < today() ? undefined : true} tabIndex={day < today() ? undefined : -1}>Today</button> : null}
       <button className="btn" id="prev" aria-label="Day before" onClick={() => go(addDays(day, -1))}><Icon n="prev" /></button>
       <input type="date" id="day" aria-label="Day" value={day} max={today()} onChange={e => e.target.value && go(e.target.value)} />
       <button className="btn" id="next" aria-label="Day after" disabled={day >= today()} onClick={() => go(addDays(day, 1))}><Icon n="next" /></button>
-      {onToday && day < today() ? <button className="btn" id="tod" onClick={onToday}>Today</button> : null}
     </div>
   );
 }

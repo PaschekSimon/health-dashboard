@@ -128,7 +128,7 @@ export function RunField({ run, series, foot }: { run: Workout | null | undefine
 export interface Signal { key: string; label: ReactNode; value: ReactNode; z: number | null | undefined; extra?: ReactNode }
 
 // z is already signed so that above 0 is better than your normal
-export function Signals({ rows }: { rows: Signal[] }) {
+export function Signals({ rows, noKey }: { rows: Signal[]; noKey?: boolean }) {
   return (
     <div className="signals">
       {rows.map(r => {
@@ -141,7 +141,7 @@ export function Signals({ rows }: { rows: Signal[] }) {
           </div>
         );
       })}
-      <div className="row key"><span className="track-key"><span>worse</span><span><Hint k="z">your normal</Hint></span><span>better</span></span></div>
+      {noKey ? null : <div className="row key"><span className="track-key"><span>worse</span><span><Hint k="z">your normal</Hint></span><span>better</span></span></div>}
     </div>
   );
 }
