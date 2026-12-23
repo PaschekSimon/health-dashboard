@@ -5,7 +5,7 @@
 // (cookie expired, password changed) brings the login page back.
 
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
-import { clearCache, LOGIN_NEEDED } from "./api/client";
+import { api, clearCache, LOGIN_NEEDED } from "./api/client";
 import type { Session } from "./api/types";
 
 type State = Session["mode"] | "checking" | "error";
@@ -18,7 +18,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.
 
 async function check() {
   try {
-    const r = await fetch("/session", { cache: "no-store" });
+    const r = await fetch(api("/session"), { cache: "no-store" });
     if (!r.ok) throw new Error(String(r.status));
     const s = await r.json() as Session;
     set(s.mode, s.logged_in);
@@ -48,7 +48,7 @@ function Login({ mode: m }: { mode: State }) {
     if (!password || busy) return;
     setBusy(true); setMsg("");
     try {
-      const r = await fetch("/login", {
+      const r = await fetch(api("/login"), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }),
       });
       if (r.ok) { clearCache(); setPassword(""); await check(); return; }
@@ -82,7 +82,7 @@ function Login({ mode: m }: { mode: State }) {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/([^.])$/, "$1.");
 
 export async function logout() {
-  await fetch("/logout", { method: "POST" }).catch(() => {});
+  await fetch(api("/logout"), { method: "POST" }).catch(() => {});
   clearCache();
   await check();
 }

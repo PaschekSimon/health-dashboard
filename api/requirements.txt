@@ -1,0 +1,5 @@
+# What the Vercel function needs (api/index.py). The PC uses pyproject.toml.
+fastapi>=0.115
+pywebpush>=2.0
+libsql>=0.1.11
+tzdata  # zoneinfo has no time zone files on Vercel (HEALTH_TZ)

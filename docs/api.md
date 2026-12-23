@@ -4,6 +4,10 @@ The dashboard in `web/` talks to the FastAPI app in
 `src/health_dashboard/app.py` (`health serve`, http://127.0.0.1:8765, this machine only). Interactive docs for every endpoint:
 http://127.0.0.1:8765/docs.
 
+Every route also answers under `/api` (`/api/dashboard` = `/dashboard`). The
+web app uses the `/api` paths, because on Vercel only `/api/*` reaches the
+Python function ([vercel.md](vercel.md)); there the docs are at `/api/docs`.
+
 Every route has a Pydantic response model (`src/health_dashboard/core/schemas.py`),
 so `/docs` shows each answer's shape and http://127.0.0.1:8765/openapi.json
 describes all of them. The web app's TypeScript types are generated from it
