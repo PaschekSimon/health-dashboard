@@ -95,6 +95,11 @@ def run_sync(
             return _all_error(f"'until' ({until}) is before 'since' ({since}).")
         until_date = min(until_date, today)
 
+    if dbconn.is_remote("cache"):
+        # On Turso each thread's connection is its own write transaction on the
+        # server, and the server does not wait for a lock: the others fail with
+        # OperationalError (seen in the first GitHub Actions run). One at a time.
+        workers = 1
     conn = db.get_db()  # schema and migrations in place before any thread opens it
     try:
         if workers > 1:

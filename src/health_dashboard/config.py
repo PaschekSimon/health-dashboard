@@ -18,6 +18,9 @@ override them:
                                 for a host without a writable data folder
     HEALTH_TZ                   the time zone of the app's clock (e.g. Europe/Vienna),
                                 see local_now(); unset = this machine's local time
+    HEALTH_CLOUD_ENV            a KEY=VALUE file the `health` command loads first,
+                                see load_cloud_env(); default <repo>/personal/cloud.env,
+                                empty = load none
 """
 
 import os
@@ -102,6 +105,41 @@ def append_log(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
         f.write(text)
+
+
+def cloud_env_file() -> Path | None:
+    """The file load_cloud_env() reads: HEALTH_CLOUD_ENV, or personal/cloud.env
+    (gitignored). An empty HEALTH_CLOUD_ENV turns it off (the tests do)."""
+    value = os.environ.get("HEALTH_CLOUD_ENV")
+    if value is None:
+        return REPO / "personal" / "cloud.env"
+    return Path(value).expanduser() if value.strip() else None
+
+
+def load_cloud_env() -> list[str]:
+    """Put the settings of cloud_env_file() into the environment, so the PC's
+    commands (the MCP server, the Takeout import, the app) use the Turso
+    databases (TURSO_*, see db.py) and start syncs in GitHub Actions
+    (GH_DISPATCH_TOKEN). Lines are KEY=VALUE; blank lines and # comments are
+    skipped, quotes around a value are removed. A variable that is already set
+    wins. Returns the names it set (never the values)."""
+    f = cloud_env_file()
+    if f is None or not f.is_file():
+        return []
+    names = []
+    for line in f.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+            names.append(key)
+    return names
 
 
 def child_env(paths: Paths) -> dict:

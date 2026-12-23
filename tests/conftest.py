@@ -19,6 +19,12 @@ from health_dashboard.config import Paths
 from health_dashboard.context import Context
 from health_dashboard.scores import healthspan, recovery, strain
 
+@pytest.fixture(autouse=True)
+def _no_cloud_env(monkeypatch):
+    """Never load the PC's personal/cloud.env (Turso settings) in a test."""
+    monkeypatch.setenv("HEALTH_CLOUD_ENV", "")
+
+
 SCORE_TABLES = {   # table -> ORDER BY
     "score_strain_daily": "date",
     "score_strain_workout": "log_id",

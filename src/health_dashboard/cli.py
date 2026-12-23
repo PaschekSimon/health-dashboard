@@ -19,12 +19,15 @@
     health openapi                       print the API's OpenAPI schema (web/ types)
 
 Every command reads its paths from the environment (HEALTH_DATA_DIR, ...,
-see config.py). Each runs its module's main(argv), so
+see config.py), after loading personal/cloud.env if it is there (the Turso
+settings, see config.load_cloud_env). Each runs its module's main(argv), so
 `python -m health_dashboard.scores.strain` works the same way.
 """
 
 import importlib
 import sys
+
+from .config import load_cloud_env
 
 COMMANDS = {  # command -> module with main(argv)
     "serve": None,
@@ -69,6 +72,7 @@ def main(argv=None):
         print(__doc__.strip())
         sys.exit(0 if not argv or argv[0] in ("-h", "--help") else 2)
     cmd, rest = argv[0], argv[1:]
+    load_cloud_env()
     sys.argv = [f"health {cmd}", *rest]  # argparse help shows the command
     if cmd == "serve":
         return serve(rest)
