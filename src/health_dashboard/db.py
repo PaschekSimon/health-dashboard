@@ -390,11 +390,15 @@ class LibsqlConnection:
 
     @property
     def total_changes(self):
-        """Rows written by this connection, triggers included, like sqlite3's
-        (writes.changes reports it per sync step: the early warning for Turso's
-        monthly write limit). One query; counts across reopened streams."""
+        """Rows written by this connection, like sqlite3's (writes.changes
+        reports it per sync step: the early warning for Turso's monthly write
+        limit). On a server, SQLite's total_changes() is per server connection
+        and the client doesn't keep one, so this sums the rowcounts of the
+        writes instead: rows changed by triggers aren't in it."""
         if self._closed:
             raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+        if self.remote:
+            return self._base + self._since
         n = self._run(lambda: self._raw.execute("SELECT total_changes()").fetchone()[0])
         self._snap, self._since = n, 0
         return self._base + n
