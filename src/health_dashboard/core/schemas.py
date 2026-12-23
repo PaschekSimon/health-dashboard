@@ -76,7 +76,7 @@ class SyncStep(Model):
 class SyncRun(Model):
     """One sync or recompute job (a sync_runs row)."""
     id: int
-    reason: str = Field(description="open, button, mcp or recompute")
+    reason: str = Field(description="open, button, mcp, morning, scheduled or recompute")
     started: str
     finished: str | None = None
     status: str = Field(description="running, queued, ok, partial, failed, skipped, busy or interrupted")
@@ -84,6 +84,10 @@ class SyncRun(Model):
     origin: str | None = None
     steps: list[SyncStep] = Field(default_factory=list)
     note: str | None = None
+
+
+class Keepalive(Model):
+    workflows: dict[str, str] = Field(description="workflow file -> enabled, or what GitHub answered")
 
 
 class RecentRun(Model):

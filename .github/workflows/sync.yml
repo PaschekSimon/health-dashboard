@@ -1,0 +1,52 @@
+# The Google sync in the cloud (src/health_dashboard/cloud.py): every 3 hours,
+# and when the app starts it (Sync button, sync on open, a recompute after an
+# annotation) through workflow_dispatch with the sync_runs row it made.
+#
+# The log is public: the command prints counts only. It skips without an error
+# while TURSO_* isn't set or the cloud database holds no data yet.
+name: sync
+on:
+  schedule:
+    - cron: "7 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: why the sync runs (the app sets it)
+        type: choice
+        options: [button, open, mcp, recompute, scheduled]
+        default: button
+      run_id:
+        description: the app's queued sync_runs row (empty = make one)
+        type: string
+        default: ""
+
+# one run at a time; a newer one waits instead of cancelling the running one
+concurrency:
+  group: health-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HEALTH_TZ: Europe/Vienna
+      TURSO_HEALTH_URL: ${{ secrets.TURSO_HEALTH_URL }}
+      TURSO_CACHE_URL: ${{ secrets.TURSO_CACHE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      # inputs go through the environment, never into the script text
+      REASON: ${{ inputs.reason || 'scheduled' }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra turso
+      - run: uv run --no-sync health cloud-sync --reason "$REASON" --run-id "$RUN_ID"

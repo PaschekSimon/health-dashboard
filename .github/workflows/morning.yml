@@ -1,0 +1,42 @@
+# The morning check-in push in the cloud (`health morning`, push.py): hourly
+# from 05:00 to 11:00 UTC; the command itself only works from 7:00 to 12:00
+# Vienna time (--window), so it fits both summer and winter time. It syncs
+# first if last night isn't in yet, and sends at most one push a day.
+#
+# Off until the repository variable MORNING_PUSH is "cloud" (Settings, Secrets
+# and variables, Actions, Variables), so the PC's scheduled task and this never
+# both send. The switch-over sets it when it turns the PC's task off.
+name: morning
+on:
+  schedule:
+    - cron: "23 5-11 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: health-morning
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  morning:
+    if: vars.MORNING_PUSH == 'cloud'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HEALTH_TZ: Europe/Vienna
+      TURSO_HEALTH_URL: ${{ secrets.TURSO_HEALTH_URL }}
+      TURSO_CACHE_URL: ${{ secrets.TURSO_CACHE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra turso
+      - run: uv run --no-sync health morning --window 7-12

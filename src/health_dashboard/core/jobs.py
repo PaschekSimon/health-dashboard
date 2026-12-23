@@ -25,6 +25,15 @@ Rules: reason "open" is skipped if the last successful sync finished under 15
 minutes ago; "button" (and "mcp") always run. A sync started while another one
 holds the lock is not run (status "busy", or the id of our own running job).
 A recompute waits for the lock instead (status "queued").
+
+In the cloud (health.db on Turso, see db.py) there is no lock file and no
+child process: start_sync and start_recompute add a "queued" row and start
+the GitHub Actions workflow sync.yml with its id (github.dispatch), and
+`health cloud-sync` (cloud.py) runs the job there in one process. The lock is
+then the sync_runs table itself: one row may be "running" with a heartbeat
+newer than CLOUD_STALE. "open" skips there if the last sync is under 3 h old,
+since a scheduled run comes every 3 h anyway. Times in sync_runs come from
+config.local_now (HEALTH_TZ), so Vercel, Actions and the PC share one clock.
 """
 
 import json
@@ -35,11 +44,15 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from .. import db, locks, procs
-from ..config import append_log, child_env, get_paths
+from .. import db, github, locks, procs
+from ..config import append_log, child_env, get_paths, local_now
 from ..writes import ROWS_WRITTEN
 
 OPEN_MIN_INTERVAL = timedelta(minutes=15)
+CLOUD_OPEN_MIN_INTERVAL = timedelta(hours=3)
+CLOUD_STALE = 30 * 60         # a cloud run whose heartbeat is older has died (the workflow stops it at 25 min)
+DISPATCH_TIMEOUT = 15 * 60    # a dispatched run GitHub hasn't started by then won't come
+SYNC_WORKFLOW = "sync.yml"
 STALE_LOCK = 30 * 60          # same as sync_on_access.py
 HEARTBEAT = 60                # seconds between lock touches
 RECOMPUTE_WAIT = 45 * 60      # how long a recompute waits for a running sync
@@ -71,15 +84,34 @@ STEP_ARGS = {
 }
 SYNC_STEPS = ["mcp_cache", "health_sync"]
 DERIVED_STEPS = ["daily_check", "run_report", "weekly_summary", "run_scores"]
-SYNC_REASONS = ("open", "button", "mcp", "morning")  # morning: `health morning` (push.py)
+# morning: `health morning` (push.py); scheduled: the every-3-h run of sync.yml
+SYNC_REASONS = ("open", "button", "mcp", "morning", "scheduled")
 
 
 def step_command(name):
     return procs.module_cmd("health_dashboard", *STEP_ARGS[name])
 
 
+def now():
+    """The clock sync_runs uses (config.local_now)."""
+    return local_now()
+
+
 def _now():
-    return datetime.now().isoformat(timespec="seconds")
+    return now().isoformat(timespec="seconds")
+
+
+def _ago(seconds):
+    return (now() - timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def cloud():
+    """True when health.db is on Turso: jobs run in GitHub Actions."""
+    return db.is_remote("health")
+
+
+def open_min_interval():
+    return CLOUD_OPEN_MIN_INTERVAL if cloud() else OPEN_MIN_INTERVAL
 
 
 def connect(paths=None):
@@ -94,8 +126,30 @@ def connect(paths=None):
 
 # ---------------------------------------------------------------- lock ----
 
-def lock_held(paths=None):
-    return locks.age((paths or get_paths()).sync_lock) < STALE_LOCK
+def lock_held(paths=None, conn=None):
+    """Whether a sync or recompute is running. In the cloud: a running row with
+    a fresh heartbeat, or a queued one GitHub is about to start."""
+    if not cloud():
+        return locks.age((paths or get_paths()).sync_lock) < STALE_LOCK
+    own = conn is None
+    conn = conn or connect(paths)
+    try:
+        return _cloud_active(conn) is not None
+    finally:
+        if own:
+            conn.close()
+
+
+def _cloud_active(conn, reasons=None):
+    """Id of the newest queued or live running cloud job (of `reasons`), or None."""
+    sql = ("SELECT id FROM sync_runs WHERE (status = 'queued' OR (status = 'running' AND "
+           "coalesce(heartbeat, started) >= ?))")
+    args = [_ago(CLOUD_STALE)]
+    if reasons:
+        sql += f" AND reason IN ({', '.join('?' * len(reasons))})"
+        args += list(reasons)
+    row = conn.execute(sql + " ORDER BY id DESC LIMIT 1", args).fetchone()
+    return row[0] if row else None
 
 
 def try_lock(paths):
@@ -137,9 +191,18 @@ def recent_runs(conn, limit=10, paths=None):
 def _expire(conn, paths=None):
     """A run still marked running while no lock is held, or queued while its
     waiting process has stopped beating, died with its process."""
+    if cloud():
+        conn.execute("UPDATE sync_runs SET status='interrupted', finished=?, error='the run stopped without "
+                     "finishing' WHERE status = 'running' AND coalesce(heartbeat, started) < ?",
+                     (_now(), _ago(CLOUD_STALE)))
+        conn.execute("UPDATE sync_runs SET status='interrupted', finished=?, error='GitHub Actions did not start "
+                     "the run' WHERE status = 'queued' AND coalesce(heartbeat, started) < ?",
+                     (_now(), _ago(DISPATCH_TIMEOUT)))
+        conn.commit()
+        return
     conn.execute("UPDATE sync_runs SET status='interrupted', finished=?, error='never got the lock' "
                  "WHERE status = 'queued' AND coalesce(heartbeat, started) < ?",
-                 (_now(), (datetime.now() - timedelta(seconds=QUEUED_ALIVE)).isoformat(timespec="seconds")))
+                 (_now(), _ago(QUEUED_ALIVE)))
     if not lock_held(paths):
         conn.execute("UPDATE sync_runs SET status='interrupted', finished=?, error='process ended without "
                      "finishing' WHERE status = 'running'", (_now(),))
@@ -156,7 +219,10 @@ def last_successful_sync(conn):
 
 
 def last_intraday_sync(paths=None):
-    """mtime of .last_sync: the last health_sync.py run, from the hook or a full sync."""
+    """mtime of .last_sync: the last health_sync.py run, from the hook or a full
+    sync. None in the cloud, where only full syncs run."""
+    if cloud():
+        return None
     stamp = (paths or get_paths()).last_sync
     return datetime.fromtimestamp(stamp.stat().st_mtime) if stamp.exists() else None
 
@@ -186,12 +252,20 @@ def start_sync(reason, origin="api", paths=None):
     try:
         _expire(conn, paths)
         if reason == "open":
-            last = last_successful_sync(conn)
-            if last and datetime.now() - last < OPEN_MIN_INTERVAL:
-                mins = (datetime.now() - last).total_seconds() / 60
+            last, interval = last_successful_sync(conn), open_min_interval()
+            if last and now() - last < interval:
+                mins = (now() - last).total_seconds() / 60
                 rid = _insert(conn, reason, "skipped", origin, finished=_now(),
-                              error=f"last successful sync {mins:.0f} min ago (< 15 min)")
+                              error=f"last successful sync {mins:.0f} min ago "
+                                    f"(< {interval.total_seconds() / 60:.0f} min)")
                 return get_run(conn, rid, paths)
+        if cloud():
+            active = _cloud_active(conn, SYNC_REASONS)
+            if active:
+                run = get_run(conn, active, paths)
+                run["note"] = "a sync is already running or about to start; this is its id"
+                return run
+            return _dispatch(conn, _insert(conn, reason, "queued", origin), reason)
         if not try_lock(paths):
             running = conn.execute("SELECT id FROM sync_runs WHERE status = 'running' AND reason IN "
                                    f"({', '.join('?' * len(SYNC_REASONS))}) ORDER BY id DESC LIMIT 1",
@@ -225,10 +299,23 @@ def start_recompute(origin="api", paths=None):
         if queued:
             return get_run(conn, queued[0], paths)
         rid = _insert(conn, "recompute", "queued", origin)
+        if cloud():
+            return _dispatch(conn, rid, "recompute")
         _spawn(paths, rid)
         return get_run(conn, rid, paths)
     finally:
         conn.close()
+
+
+def _dispatch(conn, run_id, reason):
+    """Start sync.yml for queued row run_id; the row fails if GitHub refuses."""
+    try:
+        github.dispatch(SYNC_WORKFLOW, {"reason": reason, "run_id": str(run_id)})
+    except github.GitHubError as e:
+        conn.execute("UPDATE sync_runs SET status='failed', finished=?, error=? WHERE id=?",
+                     (_now(), f"could not start the GitHub Actions run: {e}", run_id))
+        conn.commit()
+    return get_run(conn, run_id)
 
 
 # ----------------------------------------------------------------- run ----

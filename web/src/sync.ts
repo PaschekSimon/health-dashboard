@@ -3,9 +3,10 @@
 // loops); components read it with useSyncView().
 //
 // On start the app asks for a sync (reason "open", which the backend skips
-// if the last one is under 15 minutes old), again when the page comes back
-// into view after 15 minutes, and follows any job until it ends, then
-// refreshes the view.
+// if the last one is under 15 minutes old, 3 hours in the cloud), again when
+// the page comes back into view after that long, and follows any job until it
+// ends, then refreshes the view. In the cloud a job waits as "queued" until
+// GitHub Actions starts it.
 
 import { useSyncExternalStore } from "react";
 import { fetchJson, get, send } from "./api/client";
@@ -42,7 +43,7 @@ function paintIdle() {
   const newest = status.newest_data?.health_db?.hr_samples;
   let text = `Synced ${ago(status.last_successful_sync)}`, cls: SyncView["cls"] = "";
   let title = `Last successful sync: ${status.last_successful_sync || "never"}\nNewest heart-rate sample: ${newest || "–"}\nNewest Google sleep: ${status.newest_data?.mcp_cache?.sleep || "–"}`;
-  const bad = (status.recent_runs || []).find(r => ["sync", "open", "button", "mcp", "morning"].includes(r.reason) && !["skipped", "busy"].includes(r.status));
+  const bad = (status.recent_runs || []).find(r => ["sync", "open", "button", "mcp", "morning", "scheduled"].includes(r.reason) && !["skipped", "busy"].includes(r.status));
   if (bad && ["failed", "partial", "interrupted"].includes(bad.status) &&
       (!status.last_successful_sync || (bad.finished || "") > status.last_successful_sync)) {
     cls = "err";
@@ -82,7 +83,7 @@ export async function followRun(run: SyncRun): Promise<void> {
     while (["running", "queued"].includes(run.status)) {
       const steps = run.steps || [], cur = steps.find(s => s.status === "running");
       const label = run.reason === "recompute" ? "Recomputing scores" : "Syncing", total = meta?.sync.steps[run.reason]?.length;
-      paintBusy(run.status === "queued" ? `${label}: waiting for another sync` :
+      paintBusy(run.status === "queued" ? `${label}: ${run.reason === "recompute" ? "waiting for another sync" : "starting"}` :
         `${label}${cur ? " · " + stepLabel(cur.name) : ""} (${steps.filter(s => s.status !== "running").length + 1}${total ? "/" + total : ""})`);
       await sleep(2500);
       run = await fetchJson<SyncRun>(`/sync/${run.id}`);

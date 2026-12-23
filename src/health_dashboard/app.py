@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, push
+from . import auth, github, push
 from .config import get_paths
 from .core import annotations as ann
 from .core import checkin, explore, jobs, meta, queries
@@ -259,7 +259,9 @@ class SyncRequest(BaseModel):
 @app.post("/sync", response_model=S.SyncRun)
 def post_sync(req: SyncRequest):
     """Start a sync job (single flight). reason=open skips if the last successful
-    sync was < 15 min ago; reason=button always runs."""
+    sync was < 15 min ago (3 h in the cloud); reason=button always runs. In the
+    cloud the job runs in GitHub Actions: the run starts as "queued" until the
+    workflow picks it up."""
     return jobs.start_sync(req.reason, origin="api")
 
 
@@ -273,6 +275,23 @@ def get_sync(run_id: int):
     if run is None:
         raise HTTPException(404, "no such sync run")
     return run
+
+
+@app.get("/cron/keepalive", response_model=S.Keepalive)
+def cron_keepalive():
+    """Daily Vercel cron (Authorization: Bearer CRON_SECRET): switch the sync and
+    morning workflows back on, since GitHub turns schedules off after 60 days
+    without repository activity."""
+    result = {}
+    for workflow in github.WORKFLOWS:
+        try:
+            github.enable(workflow)
+            result[workflow] = "enabled"
+        except github.GitHubError as e:
+            result[workflow] = str(e)
+    if not all(v == "enabled" for v in result.values()):
+        return JSONResponse({"workflows": result}, status_code=502)
+    return {"workflows": result}
 
 
 @app.get("/status", response_model=S.Status)

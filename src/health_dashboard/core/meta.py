@@ -30,7 +30,7 @@ def meta():
                  # the steps a job runs, by its reason (a sync_runs row's `reason`)
                  "steps": {**{r: _steps(jobs.SYNC_STEPS) + derived for r in jobs.SYNC_REASONS},
                            "recompute": derived},
-                 "open_min_interval_min": jobs.OPEN_MIN_INTERVAL.total_seconds() / 60},
+                 "open_min_interval_min": jobs.open_min_interval().total_seconds() / 60},
         "recovery_bands": RECOVERY_BANDS,
         "strain_bands": STRAIN_BANDS,
         "strain_targets": {band: queries.strain_target(band) for band in queries.STRAIN_TARGET},

@@ -9,6 +9,7 @@
     health auth                          sign in with Google (once, or when the login expires)
     health doctor                        check the Google login and the cache
     health sync-on-access                background sync unless one ran in the last 3 h
+    health cloud-sync [--reason R] [--run-id N]   the whole sync in one process (GitHub Actions)
     health takeout-import [FOLDER]       load a Google Health Takeout export
     health takeout-auto                  monthly Takeout helper (scheduled task)
     health morning [--test] [--dry-run]  morning check-in push to your phone (scheduled task)
@@ -35,6 +36,7 @@ COMMANDS = {  # command -> module with main(argv)
     "auth": "google.auth",
     "doctor": "google.doctor",
     "sync-on-access": "sync.on_access",
+    "cloud-sync": "cloud",
     "takeout-import": "sync.takeout_import",
     "takeout-auto": "sync.takeout_auto",
     "morning": "push",
