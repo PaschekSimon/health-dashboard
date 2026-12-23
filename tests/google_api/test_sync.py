@@ -174,3 +174,16 @@ def test_the_command_without_a_login_says_what_to_do(monkeypatch, capsys):
     assert sync.main(["--types", "hrv"]) == 1
     out = capsys.readouterr()
     assert "auth_error" in out.out and "health auth" in out.out
+
+
+def test_on_turso_the_types_run_one_at_a_time(handlers, monkeypatch):
+    """Turso fails a second writer at once instead of waiting, so the threads
+    stay off for a remote cache (the database itself is local here)."""
+    handlers({"sleep": recording(1), "hrv": recording(2)})
+    monkeypatch.setattr(sync.dbconn, "is_remote", lambda which: which == "cache")
+
+    def no_threads(*a, **k):
+        raise AssertionError("no thread pool on Turso")
+    monkeypatch.setattr(sync, "ThreadPoolExecutor", no_threads)
+    result = sync.run_sync(["sleep", "hrv"], workers=6)
+    assert result["sleep"]["status"] == result["hrv"]["status"] == "ok"
