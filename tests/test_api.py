@@ -83,4 +83,7 @@ def test_every_get_route_answers_under_api_too(api_data):
         for url, _, _ in todo[:12]:
             plain, prefixed = client.get(url), client.get("/api" + url)
             assert prefixed.status_code == plain.status_code == 200, url
-            assert prefixed.json() == plain.json(), url
+            a, b = prefixed.json(), plain.json()
+            if url == "/status":  # its clock moves on between the two calls
+                a.pop("now"), b.pop("now")
+            assert a == b, url
