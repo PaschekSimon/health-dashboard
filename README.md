@@ -151,6 +151,8 @@ the PC needs none of these:
 | `VAPID_PRIVATE_KEY` | `data/push_vapid.pem` (its whole text) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | `google_client.json` and `google_tokens.json`; tokens from here are never written to disk |
 | `HEALTH_LOG_STDOUT=1` | log files in `data/logs/` (logs go to stdout) |
+| `HEALTH_TZ` | this machine's time zone (e.g. `Europe/Vienna` on a host that runs in UTC) |
+| `GH_DISPATCH_TOKEN` | the local sync process: in the cloud, the app starts syncs as GitHub Actions runs ([docs/api.md](docs/api.md#in-the-cloud)) |
 
 `settings.json` and `scores_config.json` are also copied into an `app_config`
 table in `health.db` whenever the file changes, so a copy of the database

@@ -98,7 +98,9 @@ export interface paths {
         /**
          * Post Sync
          * @description Start a sync job (single flight). reason=open skips if the last successful
-         *     sync was < 15 min ago; reason=button always runs.
+         *     sync was < 15 min ago (3 h in the cloud); reason=button always runs. In the
+         *     cloud the job runs in GitHub Actions: the run starts as "queued" until the
+         *     workflow picks it up.
          */
         post: operations["post_sync_sync_post"];
         delete?: never;
@@ -116,6 +118,28 @@ export interface paths {
         };
         /** Get Sync */
         get: operations["get_sync_sync__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cron/keepalive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cron Keepalive
+         * @description Daily Vercel cron (Authorization: Bearer CRON_SECRET): switch the sync and
+         *     morning workflows back on, since GitHub turns schedules off after 60 days
+         *     without repository activity.
+         */
+        get: operations["cron_keepalive_cron_keepalive_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1166,6 +1190,16 @@ export interface components {
             /** Brief */
             brief: components["schemas"]["Segment"][];
         };
+        /** Keepalive */
+        Keepalive: {
+            /**
+             * Workflows
+             * @description workflow file -> enabled, or what GitHub answered
+             */
+            workflows: {
+                [key: string]: string;
+            };
+        };
         /** KmSplit */
         KmSplit: {
             /** Km */
@@ -1949,7 +1983,7 @@ export interface components {
             id: number;
             /**
              * Reason
-             * @description open, button, mcp or recompute
+             * @description open, button, mcp, morning, scheduled or recompute
              */
             reason: string;
             /** Started */
@@ -2484,6 +2518,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cron_keepalive_cron_keepalive_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Keepalive"];
                 };
             };
         };

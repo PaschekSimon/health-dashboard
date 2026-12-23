@@ -171,12 +171,13 @@ def status(db):
     try:
         last = jobs.last_successful_sync(jc)
         runs = jobs.recent_runs(jc, 5, db.paths)
+        running = jobs.lock_held(db.paths, jc)
     finally:
         jc.close()
     intraday = jobs.last_intraday_sync(db.paths)
     return {
-        "now": datetime.now().isoformat(timespec="seconds"),
-        "sync_running": jobs.lock_held(db.paths),
+        "now": jobs.now().isoformat(timespec="seconds"),
+        "sync_running": running,
         "last_successful_sync": last.isoformat(timespec="seconds") if last else None,
         "last_intraday_sync": intraday.isoformat(timespec="seconds") if intraday else None,
         "recent_runs": [{k: r[k] for k in ("id", "reason", "status", "started", "finished", "error", "origin")}

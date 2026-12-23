@@ -2,13 +2,19 @@
 (AMBER/RED) or that follows a night logged as illness, your phone gets one
 notification that opens the Dashboard's check-in card.
 
-    health morning [--force] [--dry-run]   sync if last night isn't in yet, then push if needed
+    health morning [--force] [--dry-run] [--window 7-12]
+                                           sync if last night isn't in yet, then push if needed
     health morning --test                  send a test notification now
 
 Meant for a scheduled task that runs every hour in the morning (e.g. 7:00 to
 12:00). Each run does nothing once today's push went out, and waits for the
 next run while last night's sleep isn't synced yet, so the push comes soon
 after the watch has synced your night, whenever you woke up.
+
+In the cloud, .github/workflows/morning.yml runs it every hour from 05:00 to
+11:00 UTC with --window 7-12: the run only works between 7:00 and 12:00 in
+HEALTH_TZ (Europe/Vienna), whatever the season, and runs the sync itself in
+the same process (cloud.py) instead of starting a backend job.
 
 Browsers subscribe through the app (Long-term tab, "Morning check-in"), which
 needs the app on HTTPS (for example `tailscale serve`) or on localhost. The
@@ -23,11 +29,10 @@ import base64
 import json
 import os
 import time
-from datetime import date, datetime
 from urllib.parse import urlsplit
 
 from . import db
-from .config import get_paths
+from .config import get_paths, local_now
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -45,10 +50,11 @@ CREATE TABLE IF NOT EXISTS push_sent (
 """
 SUBJECT = "mailto:noreply@health-dashboard.invalid"  # VAPID contact; push services don't mail it
 SYNC_WAIT = 20 * 60
+CLOUD_LOCK_WAIT = 10 * 60   # a scheduled sync may be running when the morning run starts
 
 
 def _now():
-    return datetime.now().isoformat(timespec="seconds")
+    return local_now().isoformat(timespec="seconds")
 
 
 def connect(paths=None):
@@ -169,6 +175,9 @@ def _night_synced(day):
 
 def _sync_and_wait(paths):
     from .core import jobs
+    if jobs.cloud():
+        from . import cloud
+        return cloud.run("morning", origin="morning", wait=CLOUD_LOCK_WAIT)
     run = jobs.start_sync("morning", origin="morning", paths=paths)
     deadline = time.time() + SYNC_WAIT
     while run["status"] in ("running", "queued") and time.time() < deadline:
@@ -185,7 +194,7 @@ def morning(day=None, force=False, dry_run=False, paths=None):
     """One scheduled run. Returns a short status string."""
     from .core import queries
     paths = paths or get_paths()
-    day = day or date.today()
+    day = day or local_now().date()
     conn = connect(paths)
     try:
         if not force and conn.execute("SELECT 1 FROM push_sent WHERE day = ?", (day.isoformat(),)).fetchone():
@@ -214,7 +223,21 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="send even if today's push already went out")
     ap.add_argument("--dry-run", action="store_true", help="print what would be sent, send nothing")
     ap.add_argument("--test", action="store_true", help="send a test notification now")
+    ap.add_argument("--window", metavar="FROM-TO", help="only run between these hours (local time, "
+                    "HEALTH_TZ), e.g. 7-12; for a schedule that is set in UTC")
     args = ap.parse_args(argv)
+    if args.window and not args.test:
+        start, end = (int(h) for h in args.window.split("-"))
+        hour = local_now().hour
+        if not start <= hour < end:
+            print(f"outside {start}:00 to {end}:00 local time (now {hour}:xx); nothing to do")
+            return 0
+    from .core import jobs
+    if jobs.cloud():
+        from . import cloud
+        if problem := cloud.not_ready():
+            print(f"skipped: {problem}")
+            return 0
     if args.test:
         conn = connect()
         try:

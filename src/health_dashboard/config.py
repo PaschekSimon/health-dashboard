@@ -16,12 +16,16 @@ override them:
     HEALTH_LOG_STDOUT           1/true/yes/on: logs (sync.log, takeout.log,
                                 backend.log) go to stdout instead of data/logs,
                                 for a host without a writable data folder
+    HEALTH_TZ                   the time zone of the app's clock (e.g. Europe/Vienna),
+                                see local_now(); unset = this machine's local time
 """
 
 import os
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[2]  # src/health_dashboard -> repo root
 DEFAULT_MCP_DB = Path("~/.local/share/google-health-mcp/google_health.db")
@@ -72,6 +76,17 @@ def get_paths() -> Paths:
         mcp_db=Path(env("GOOGLE_HEALTH_MCP_DB_PATH") or DEFAULT_MCP_DB).expanduser(),
         frontend=Path(env("HEALTH_FRONTEND_DIR") or REPO / "web" / "dist").expanduser(),
     )
+
+
+def local_now() -> datetime:
+    """Now as a naive local time in HEALTH_TZ, or in this machine's zone when
+    that's unset. Vercel and GitHub Actions run in UTC but write the same
+    sync_runs rows as each other (and as the PC did), so they set HEALTH_TZ to
+    keep one clock."""
+    tz = os.environ.get("HEALTH_TZ", "").strip()
+    if not tz:
+        return datetime.now()
+    return datetime.now(ZoneInfo(tz)).replace(tzinfo=None)
 
 
 def log_to_stdout() -> bool:

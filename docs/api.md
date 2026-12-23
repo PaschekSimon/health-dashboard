@@ -21,7 +21,8 @@ answer includes the annotations touching it (`annotations`, and `annotation_ids`
 |---|---|---|
 | GET | `/meta` | fixed lists: annotation kinds/statuses/sources, sync steps (name + label) by job reason, Recovery and Strain bands, Strain targets, trend metrics |
 | POST | `/sync` `{"reason": "open"\|"button"}` | start a sync job, returns its row (`id`, `status`) |
-| GET | `/sync/{id}` | job status and steps (`running`, `ok`, `partial`, `failed`, `skipped`, `busy`, `interrupted`) |
+| GET | `/sync/{id}` | job status and steps (`queued`, `running`, `ok`, `partial`, `failed`, `skipped`, `busy`, `interrupted`) |
+| GET | `/cron/keepalive` | daily Vercel cron (`Authorization: Bearer $CRON_SECRET`): switch `sync.yml` and `morning.yml` back on; 502 with GitHub's answer if that fails |
 | GET | `/status` | last successful sync, newest data per table, health_sync watermarks, sync running?, last 5 runs |
 | GET | `/dashboard?date=` | Recovery %, last night's sleep + Sleep Performance, Strain + target, steps, this week's running (with `easy_pct`), daily-check warning, the morning check-in card (`checkin`) |
 | GET | `/recovery?from=&to=` | daily Recovery with z-scores and the daily-check flag (default: last 30 days) |
@@ -117,6 +118,33 @@ same numbers.
 - Jobs run in a detached process, so they finish even if the server stops.
 - `health sync` already resumes per type from `sync_state` and re-reads the last
   2 days (upserts keyed by time + source), so nothing was added there.
+
+### In the cloud
+
+When `TURSO_HEALTH_URL` is set (Vercel, GitHub Actions), jobs run in GitHub
+Actions instead of child processes (`src/health_dashboard/cloud.py`,
+`.github/workflows/sync.yml`):
+
+- `POST /sync` and a recompute add a `queued` row and start `sync.yml` through
+  `workflow_dispatch` with its id, using `GH_DISPATCH_TOKEN` (fine-grained,
+  this repository, Actions: read and write). The app polls `/sync/{id}` as
+  before; a dispatch GitHub refuses fails the row with GitHub's answer, and one
+  GitHub doesn't start within 15 min is marked `interrupted`.
+- `sync.yml` also runs every 3 hours (reason `scheduled`), so `reason=open`
+  skips when the last successful sync is under 3 h old.
+- `health cloud-sync` runs every step in one process. The lock is the
+  `sync_runs` table: one row may be `running` with a heartbeat (touched at
+  every step) under 30 min old. A finished run also closes the rows queued
+  before it started (`done by run #N`).
+- The Actions log is public, so it shows counts only (status, seconds and rows
+  written per step). A failed step's output stays in its `output_tail`.
+- Runs are skipped without an error while Turso isn't set up or `health.db`
+  there has no heart-rate samples yet (`--allow-empty` for a fresh setup).
+- `morning.yml` runs `health morning --window 7-12` hourly from 05:00 to 11:00
+  UTC. It only runs when the repository variable `MORNING_PUSH` is `cloud`, so
+  the PC's scheduled task and the cloud never both send.
+- `HEALTH_TZ=Europe/Vienna` on Vercel and in the workflows: they run in UTC,
+  and `sync_runs` times must use one clock (`config.local_now`).
 
 ## Annotations
 

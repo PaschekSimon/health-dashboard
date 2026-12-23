@@ -14,6 +14,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "mcp>=2.2",
     "pywebpush>=2.0",
+    "tzdata",  # zoneinfo data where the OS has none (Windows, slim images); see config.local_now
 ]
 
 [project.optional-dependencies]

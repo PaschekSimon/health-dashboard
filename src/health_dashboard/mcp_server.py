@@ -18,7 +18,7 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 try:  # mcp 2.x renamed FastMCP to MCPServer; same decorator API
     from mcp.server.mcpserver import MCPServer as FastMCP
@@ -44,7 +44,7 @@ def _sync_if_stale():
             last = jobs.last_successful_sync(conn)
         finally:
             conn.close()
-        if (last is None or datetime.now() - last > AUTO_SYNC_AFTER) and not jobs.lock_held(paths):
+        if (last is None or jobs.now() - last > AUTO_SYNC_AFTER) and not jobs.lock_held(paths):
             run = jobs.start_sync("open", origin="mcp")
             log.info("data older than %s: started sync run %s", AUTO_SYNC_AFTER, run.get("id"))
     except Exception:
