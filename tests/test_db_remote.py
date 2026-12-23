@@ -188,7 +188,10 @@ def test_cloud_recompute_runs_the_steps_on_the_server(remote):
     result = cloud.run(reason="recompute", wait=0, out=lines.append)
     assert result["status"] == "ok", result
     assert [s["name"] for s in result["steps"]] == jobs.DERIVED_STEPS
-    assert all(s["rows_written"] < 1000 for s in result["steps"])  # unchanged data: (nearly) nothing written
+    # The commands score up to the real today (the fixture froze fx.today), so
+    # the first run may write; a second one on unchanged data (nearly) doesn't.
+    again = cloud.run(reason="recompute", wait=0, out=lines.append)
+    assert again["status"] == "ok" and sum(s["rows_written"] for s in again["steps"]) < 1000, again["steps"]
     conn = jobs.connect()
     try:
         assert cloud.claim(conn, "scheduled", "test") is not None   # a free lock is taken
@@ -198,4 +201,4 @@ def test_cloud_recompute_runs_the_steps_on_the_server(remote):
         conn.execute("UPDATE sync_runs SET status = 'ok' WHERE status = 'running'")
         conn.commit()
         conn.close()
-    assert len(lines) == len(jobs.DERIVED_STEPS) + 2
+    assert len(lines) == 2 * (len(jobs.DERIVED_STEPS) + 2)
