@@ -136,6 +136,7 @@ Paths come from environment variables, with defaults for a checkout of this repo
 | `GOOGLE_HEALTH_MCP_CONFIG_DIR` | `~/.config/google-health-mcp` | the Google login (`google_client.json`, `google_tokens.json`) |
 | `HEALTH_FRONTEND_DIR` | `web/dist/` in the repo | the built web app |
 | `HEALTH_ALLOWED_HOSTS` | | extra host names the API answers to (see below) |
+| `APP_PASSWORD`, `SESSION_SECRET` | | turn on the password login (see [docs/api.md](docs/api.md#login)); unset on the PC |
 
 ### Phone access (optional)
 
@@ -157,7 +158,7 @@ On the phone, open that address in Chrome and choose **Install app** (or
 **Add to home screen**): the dashboard gets its own icon and opens without the
 browser bar.
 
-The API has no login, so it only answers to host names that can point at it
+Without `APP_PASSWORD` the API has no login, so it only answers to host names that can point at it
 (`127.0.0.1`, `localhost`, IP addresses, `*.ts.net`, bare machine names) and
 refuses writes that another website's page sends. If you reach it under
 another name, add that name to the `HEALTH_ALLOWED_HOSTS` environment variable

@@ -1,7 +1,16 @@
 // Talking to the local API, which is served by the same FastAPI process.
+// A 401 means the login cookie is missing or expired: the login page takes
+// over (auth.tsx listens for this event).
+
+export const LOGIN_NEEDED = "health:login-needed";
+
+function checkAuth(r: Response) {
+  if (r.status === 401) dispatchEvent(new Event(LOGIN_NEEDED));
+}
 
 export async function fetchJson<T>(path: string): Promise<T> {
   const r = await fetch(path, { cache: "no-store" });
+  checkAuth(r);
   if (!r.ok) throw new Error(`${path} → ${r.status} ${await r.text()}`);
   return r.json() as Promise<T>;
 }
@@ -28,6 +37,7 @@ export async function send<T>(method: string, path: string, body?: unknown): Pro
   const r = await fetch(path, {
     method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
   });
+  checkAuth(r);
   if (!r.ok) throw new Error(`${method} ${path} → ${r.status} ${await r.text()}`);
   return r.json() as Promise<T>;
 }
