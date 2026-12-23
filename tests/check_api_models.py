@@ -137,7 +137,10 @@ def check(client, url, model, fn):
         raw = json.loads(json.dumps(fn(db)))
     if raw is None:
         return 200, []
-    return 200, [f"not in the model: {k}" for k in undeclared(model, raw)] + differs(raw, r.json())
+    got = r.json()
+    if isinstance(raw, dict) and isinstance(got, dict) and "now" in raw:  # /status: the two reads tick apart
+        got["now"] = raw["now"]
+    return 200, [f"not in the model: {k}" for k in undeclared(model, raw)] + differs(raw, got)
 
 
 def main():
