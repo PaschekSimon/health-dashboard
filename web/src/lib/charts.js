@@ -50,7 +50,7 @@ export function chart(root, cfg) {
 function render(root, cfg) {
   root.innerHTML = "";
   const W = Math.max(root.clientWidth, 240), H = cfg.height || 170;
-  const m = { l: 42, r: 12, t: 10, b: 22 };
+  const m = { l: 40, r: 8, t: 10, b: 24 };
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
   const xs = cfg.x || [], n = xs.length;
   const clean = a => a && a.map(v => (typeof v === "number" && Number.isFinite(v)) ? v : null);
@@ -123,11 +123,11 @@ function render(root, cfg) {
   // ---- x ticks
   const xfmt = cfg.xfmt || (v => v);
   const want = Math.max(2, Math.floor(iw / 70));
-  // keep every k-th label so the widest one (11px text) fits with a gap; fixed
+  // keep every k-th label so the widest one (13px text) fits with a gap; fixed
   // tick lists get thinned this way too, so a 2-hour axis becomes 6-hourly on a phone
   const thin = (pos, labels) => {
     const gap = pos.length > 1 ? Math.abs(pos[1] - pos[0]) : iw;
-    const need = Math.max(...labels.map(s => String(s).length)) * 6.6 + 12;
+    const need = Math.max(...labels.map(s => String(s).length)) * 7 + 12;
     const every = Math.max(1, Math.ceil(need / gap));
     pos.forEach((p, i) => {
       const half = String(labels[i]).length * 3.3;   // keep the end labels inside the svg
@@ -158,8 +158,8 @@ function render(root, cfg) {
         const base = s._base ? s._base[i] : 0;
         const y0 = Y(base), y1 = Y(base + v);
         el("rect", { x: X(i) - bw / 2, y: Math.min(y0, y1), width: bw, height: Math.max(v ? 1 : 0, Math.abs(y0 - y1)),
-          style: `fill:${i === hl ? "var(--data)" : (s.colors && s.colors[i]) || color}`, rx: bw > 6 ? 2 : 0,
-          opacity: cfg.selected != null && cfg.selected !== i && !(s.colors) ? 0.75 : 1 }, svg);
+          style: `fill:${i === hl ? "var(--data)" : (s.colors && s.colors[i]) || color}`, rx: bw > 6 ? 3 : bw > 3 ? 1 : 0,
+          opacity: cfg.selected != null && cfg.selected !== i && s.colors ? 0.6 : 1 }, svg);
       });
     } else if (s.type === "range") {
       xs.forEach((_, i) => {
@@ -251,7 +251,7 @@ function render(root, cfg) {
 // each stage a block in its lane joined by thin steps, brief wake-ups as
 // ticks in the awake lane, the lane's total at the right.
 // hypnogram(el, { start, end, stages: [{ start, end, stage }], brief: [{ start, end }],
-//   lanes: [[stage, label, color]], tfmt(Date), dfmt(minutes) })
+//   lane: 34 (lane height), lanes: [[stage, label, color]], tfmt(Date), dfmt(minutes) })
 export function hypnogram(root, cfg) {
   root.classList.add("chart");
   const draw = () => drawHypnogram(root, cfg);
@@ -267,11 +267,11 @@ function drawHypnogram(root, cfg) {
   root.innerHTML = "";
   const ms = t => new Date(t).getTime();
   const t0 = ms(cfg.start), t1 = ms(cfg.end), lanes = cfg.lanes;
-  const W = Math.max(root.clientWidth, 240), lh = 30, m = { l: 54, r: 62, t: 4, b: 22 };
+  const W = Math.max(root.clientWidth, 240), lh = cfg.lane || 34, m = { l: 54, r: 62, t: 2, b: 24 };
   const H = m.t + lanes.length * lh + m.b, iw = W - m.l - m.r;
   const X = t => m.l + (t - t0) / (t1 - t0 || 1) * iw;
   const row = Object.fromEntries(lanes.map(([k], i) => [k, i]));
-  const mid = i => m.t + i * lh + lh / 2, bh = 16;
+  const mid = i => m.t + i * lh + lh / 2, bh = Math.round(lh * 0.64);
   const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, root);
   const g = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
 
@@ -331,7 +331,7 @@ export function legend(items) {
   return `<div class="legend">${items.map(([name, color]) => `<span><i style="background:${color}"></i>${name}</span>`).join("")}</div>`;
 }
 
-// GPS route on an OpenStreetMap street map (Leaflet, dimmed tiles); falls
+// GPS route on an OpenStreetMap street map (Leaflet, grey tiles; line colours in style.css); falls
 // back to a plain outline when Leaflet or the tiles aren't reachable (offline).
 export function route(root, pts) {
   root.innerHTML = "";
@@ -342,8 +342,8 @@ export function route(root, pts) {
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
-    L.polyline(pts, { color: "#000", weight: 7, opacity: 0.55 }).addTo(map);   // casing
-    const line = L.polyline(pts, { color: "#ffffff", weight: 3.5 }).addTo(map);
+    L.polyline(pts, { className: "route-case", weight: 9, opacity: 0.9 }).addTo(map);   // casing
+    const line = L.polyline(pts, { className: "route-line", weight: 5 }).addTo(map);
     L.circleMarker(pts[0], { radius: 6, color: "#000", weight: 2, fillColor: "#fff", fillOpacity: 1 }).bindTooltip("Start").addTo(map);
     L.circleMarker(pts[pts.length - 1], { radius: 5, color: "#fff", weight: 2, fillColor: "#000", fillOpacity: 1 }).bindTooltip("Finish").addTo(map);
     map.fitBounds(line.getBounds(), { padding: [18, 18] });

@@ -2,14 +2,14 @@
 
 A local web dashboard for your Google Health data (Pixel Watch / Fitbit), with WHOOP-style scores computed from your own data.
 
-![Dashboard tab](docs/dashboard.png)
+![Today tab, with made-up data](docs/dashboard.png)
 
 Everything runs on your own machine (Windows or Linux): the data stays in a
 SQLite file, the API listens on `127.0.0.1` only, and nothing is uploaded anywhere.
 
 **Tabs**
-- **Dashboard**: today's Recovery, last night's Sleep Performance, Strain so far
-  with a target for the day, steps, this week's running.
+- **Today**: today's Recovery, last night's sleep, Strain so far with a target for
+  the day, steps, the last run and Healthspan age.
 - **Recovery**: daily Recovery with the HRV, resting HR and breathing z-scores
   behind it, and early warnings when several signals are off at once.
 - **Sleep**: every night with stages (hypnogram), sleep need and Sleep Performance.
