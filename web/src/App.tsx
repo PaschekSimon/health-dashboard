@@ -15,7 +15,7 @@ export const TABS: [string, string][] = [["dashboard", "Today"], ["recovery", "R
 
 export type Loader = (args: string[], q: URLSearchParams, ui: Ui) => Promise<ReactElement>;
 
-const LEAVE = 130;   // ms the old view takes to fade out; the new one's fade in is main.enter in style.css
+const LEAVE = 100;   // ms the old view takes to fade out; the new one's fade in is main.enter in style.css
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const hash = () => location.hash;

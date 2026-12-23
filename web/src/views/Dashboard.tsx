@@ -2,12 +2,12 @@
 // the last run and the healthspan age. #/dashboard/<date>, today by default.
 
 import { get, prefetch } from "../api/client";
-import type { ActivityResponse, DashboardResponse, DayDetail, ExplainSleep, LongtermResponse, RunsResponse, WorkoutSeries } from "../api/types";
+import type { ActivityResponse, DashboardResponse, DayDetail, ExplainSleep, LongtermResponse, RunDetail, RunsResponse, TrainingResponse, WorkoutSeries } from "../api/types";
 import { DateNav } from "../components/bits";
 import { Checkin } from "../components/Checkin";
 import { AgeScale, DayHeart, Facts, HS, NightField, RunField, Scale, Signals, StepFacts, hsParts } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { STEP_GOAL, addDays, eventName, fDay, fHM, isEvent, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
+import { STEP_GOAL, addDays, eventName, fDay, fHM, isEvent, mean, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
 import type { Ui } from "../ui";
 
 const ZN: Record<string, string> = { rhr: "resting HR", ln_rmssd: "HRV", nrem_hr: "non-REM HR", breathing: "breathing rate",
@@ -17,17 +17,27 @@ const TONE: Record<string, string | undefined> = { green: "good", yellow: "mid",
 
 const quiet = <T,>(p: Promise<T>) => p.catch(() => null);   // a missing extra leaves its panel out, not the page
 
+// The last run has its card for 24 hours after it ended, then the week's card
+// takes the place. A past day shows the run if it was on that day.
+async function isFresh(run: RunsResponse["runs"][number], d: string) {
+  if (run.date === d) return true;
+  if (d !== today() || run.date !== addDays(d, -1)) return false;
+  const end = (await quiet(get<RunDetail>(`/runs/${run.id}`)))?.google?.end_time;
+  return !!end && Date.now() - Date.parse(end) < 24 * 3600 * 1000;
+}
+
 export async function loadDashboard(args: string[], _q: URLSearchParams, ui: Ui) {
   const d = args[0] || today();
   const runsPath = `/runs?from=${addDays(today(), -365)}&to=${today()}`;
   const mon = mondayOf(d);
   const lastRun = quiet(get<RunsResponse>(runsPath)).then(async rs => {
     const run = rs?.runs.filter(r => r.type === "RUNNING" && r.date <= d).pop() ?? null;
-    // the run's own card only in its week; after that the week's card takes the place
-    return { run, series: run && run.date >= mon ? await quiet(get<WorkoutSeries>(`/workout-series/${run.id}`)) : null };
+    const fresh = !!run && await isFresh(run, d);
+    return { run: fresh ? run : null, series: fresh ? await quiet(get<WorkoutSeries>(`/workout-series/${run.id}`)) : null };
   });
   const week = Promise.all([quiet(get<ActivityResponse>(`/activity?from=${mon}&to=${d}`)),
-    quiet(get<RunsResponse>(`/runs?from=${mon}&to=${d}&all_types=true`))]).then(([ac, rs]) => ({ days: ac?.days ?? [], workouts: rs?.runs ?? [] }));
+    quiet(get<RunsResponse>(`/runs?from=${mon}&to=${d}&all_types=true`)),
+    quiet(get<TrainingResponse>(`/training?from=${mon}&to=${d}`))]).then(([ac, rs, tr]) => ({ days: ac?.days ?? [], workouts: rs?.runs ?? [], strain: tr?.strain ?? [] }));
   const [dash, night, day, run, lt, wk] = await Promise.all([get<DashboardResponse>(`/dashboard?date=${d}`),
     quiet(get<ExplainSleep>(`/explain/sleep?date=${d}`)), quiet(get<DayDetail>(`/day/${d}`)), lastRun, quiet(get<LongtermResponse>("/longterm")), week]);
   const near = [addDays(d, -1), ...(d < today() ? [addDays(d, 1)] : [])];
@@ -37,7 +47,7 @@ export async function loadDashboard(args: string[], _q: URLSearchParams, ui: Ui)
 
 type Props = { d: string; dash: DashboardResponse; night: ExplainSleep | null; day: DayDetail | null;
   run: { run: RunsResponse["runs"][number] | null; series: WorkoutSeries | null }; week: Week; lt: LongtermResponse | null; variant: string };
-type Week = { days: ActivityResponse["days"]; workouts: RunsResponse["runs"] };
+type Week = { days: ActivityResponse["days"]; workouts: RunsResponse["runs"]; strain: TrainingResponse["strain"] };
 
 function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
   const rec = dash.recovery, sp = dash.sleep.performance, sg = dash.sleep.google;
@@ -96,7 +106,7 @@ function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
             { key: "resp", label: <Hint k="breathing">Breathing</Hint>, value: <>{n1(rec.breathing)} <small>/min</small></>, z: rec.z_resp }]} noKey />
             : <p className="note">No score for this day yet.</p>}
         </a>
-        {run.run && run.run.date >= mondayOf(d) ? <RunField run={run.run} series={run.series} foot={<>{isToday ? "This week" : "That week"}: {rw.runs} {rw.runs === 1 ? "run" : "runs"}{rw.runs ? <>, {n1(rw.km)} km in {fHM(rw.minutes)}{rw.easy_pct != null ? <>, {pct(rw.easy_pct)} <Hint k="easy">easy</Hint></> : null}</> : null}</>} />
+        {run.run ? <RunField run={run.run} series={run.series} foot={<>{isToday ? "This week" : "That week"}: {rw.runs} {rw.runs === 1 ? "run" : "runs"}{rw.runs ? <>, {n1(rw.km)} km in {fHM(rw.minutes)}{rw.easy_pct != null ? <>, {pct(rw.easy_pct)} <Hint k="easy">easy</Hint></> : null}</> : null}</>} />
           : <WeekField d={d} week={week} />}
         {lt ? <Age lt={lt} d={d} variant={variant} /> : null}
       </div>
@@ -106,12 +116,13 @@ function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
   );
 }
 
-// In place of the last run once its week is over: steps a day against the
-// goal and the week's workouts.
+// In place of the last run a day after it: steps a day against the goal, the
+// average Strain and the week's workouts.
 function WeekField({ d, week }: { d: string; week: Week }) {
-  // today only counts once it is over, unless it is the week's only day
-  const days = week.days.filter(r => r.steps != null && (r.date < today() || week.days.length === 1));
-  const steps = days.length ? Math.round(days.reduce((a, r) => a + (r.steps ?? 0), 0) / days.length) : null;
+  // today only counts once it is over, unless the week starts with it
+  const counts = (r: { date: string }) => r.date < today() || r.date === mondayOf(d);
+  const avg = mean(week.days.filter(counts).map(r => r.steps)), steps = avg != null ? Math.round(avg) : null;
+  const strain = mean(week.strain.filter(counts).map(r => r.strain));
   const w = week.workouts, max = STEP_GOAL * 1.4;
   return (
     <a className="field run" href={`#/activity/${d}`}>
@@ -120,6 +131,7 @@ function WeekField({ d, week }: { d: string; week: Week }) {
       <p className="f-line">{steps == null ? "No steps recorded yet." : steps >= STEP_GOAL ? `past your ${n0(STEP_GOAL)} goal` : `${n0(STEP_GOAL - steps)} below your ${n0(STEP_GOAL)} goal`}</p>
       <Scale value={steps} max={max} target={{ low: STEP_GOAL, high: max }} />
       <div className="f-foot" style={{ color: "var(--fg)" }}><Facts items={[
+        [<Hint k="strain">Average Strain</Hint>, <>{n1(strain)} <small>a day</small></>],
         ["Workouts", w.length ? <>{w.length} <small>{[...new Set(w.map(x => x.name))].join(", ")}</small></> : "none yet"]]} /></div>
     </a>
   );

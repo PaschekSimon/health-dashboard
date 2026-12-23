@@ -448,7 +448,7 @@ td b { font-weight: 600; }
    fades in; only a slow load dims it */
 main { transition: opacity .2s; }
 main.busy { opacity: .55; }
-main.enter { animation: view-in .38s cubic-bezier(.25, .6, .3, 1) backwards; }
+main.enter { animation: view-in .3s cubic-bezier(.25, .6, .3, 1) backwards; }
 @keyframes view-in { from { opacity: 0; transform: translateY(10px); } }
 
 /* metric explanations: a plain label, its bubble on hover or focus */
