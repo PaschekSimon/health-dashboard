@@ -1,11 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// The backend serves the build (dist/) at /app/. Asset paths are relative, so
-// the build doesn't depend on that prefix.
-
-const API = ["/status", "/sync", "/dashboard", "/recovery", "/sleep", "/runs", "/trend", "/explain", "/activity",
-  "/day", "/training", "/workout-series", "/longterm", "/ecg", "/annotations", "/meta", "/openapi.json", "/push", "/checkin", "/session", "/login", "/logout"];
+// The app is served at /app/: by the backend on the PC (web/dist), and by
+// Vercel's CDN (built to public/app, see vercel.json). Asset paths are
+// relative, so the build doesn't depend on that prefix. The app calls the API
+// under /api (api/client.ts).
 
 export default defineConfig({
   base: "./",
@@ -13,7 +12,7 @@ export default defineConfig({
   server: {
     port: 5173,
     // `npm run dev` talks to the running backend (`health serve`)
-    proxy: Object.fromEntries(API.map(p => [p, "http://127.0.0.1:8765"])),
+    proxy: { "/api": "http://127.0.0.1:8765" },
   },
   build: { outDir: "dist", emptyOutDir: true },
 });

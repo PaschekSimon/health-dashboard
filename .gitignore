@@ -47,3 +47,9 @@ personal/
 # --- Local only -----------------------------------------------------------------
 *.lnk
 .claude/
+.vercel/
+# the Vercel build of the web app (vercel.json)
+/public/
+# written by a local `vercel build`
+/api/pyproject.toml
+/api/uv.lock
