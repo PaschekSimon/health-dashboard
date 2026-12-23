@@ -12,7 +12,8 @@ after the watch has synced your night, whenever you woke up.
 
 Browsers subscribe through the app (Long-term tab, "Morning check-in"), which
 needs the app on HTTPS (for example `tailscale serve`) or on localhost. The
-VAPID key pair is made on first use and kept in data/push_vapid.pem; the push
+VAPID key pair comes from VAPID_PRIVATE_KEY (the PEM text) when that is set,
+otherwise it is made on first use and kept in data/push_vapid.pem; the push
 itself goes through the browser's push service (Google's for Chrome on
 Android), so the machine needs normal internet access but no open port.
 """
@@ -20,9 +21,11 @@ Android), so the machine needs normal internet access but no open port.
 import argparse
 import base64
 import json
+import os
 import sqlite3
 import time
 from datetime import date, datetime
+from urllib.parse import urlsplit
 
 from .config import get_paths
 
@@ -61,9 +64,29 @@ def _key_file(paths):
     return paths.data / "push_vapid.pem"
 
 
-def vapid(paths=None):
-    """The VAPID key pair, made on first use."""
+def _env_key():
+    """VAPID_PRIVATE_KEY as a Vapid, or None when unset. PEM text (newlines may
+    come escaped as \\n from a one-line secret), or the raw/DER key in base64url."""
     from py_vapid import Vapid
+    text = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+    if not text:
+        return None
+    text = text.replace("\\n", "\n")
+    try:
+        return Vapid.from_pem(text.encode()) if "-----BEGIN" in text else Vapid.from_string(text)
+    except Exception as e:
+        # The message would quote the key; say only what is wrong.
+        raise ValueError(f"VAPID_PRIVATE_KEY is set but is not a readable private key "
+                         f"({type(e).__name__})") from None
+
+
+def vapid(paths=None):
+    """The VAPID key pair: from VAPID_PRIVATE_KEY, else data/push_vapid.pem,
+    made there on first use."""
+    from py_vapid import Vapid
+    v = _env_key()
+    if v is not None:
+        return v
     f = _key_file(paths or get_paths())
     if f.exists():
         return Vapid.from_file(str(f))
@@ -115,7 +138,9 @@ def send(conn, payload, paths=None):
             if e.response is not None and e.response.status_code in (404, 410):
                 unsubscribe(conn, sub["endpoint"])
             else:
-                print(f"push to {sub['endpoint'][:40]}... failed: {e}")
+                # Host and status only: the endpoint and the response belong to the subscription.
+                status = e.response.status_code if e.response is not None else "no answer"
+                print(f"push via {urlsplit(sub['endpoint']).hostname} failed ({status})")
     return ok
 
 

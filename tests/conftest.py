@@ -7,13 +7,13 @@ fixture, with the calibration file (scores_config.json) in the fixture's
 folder, so the tests never read or write your real data.
 """
 
-import json
 import sqlite3
 from pathlib import Path
 
 import pytest
 from fixture_db import make_fixture  # tests/ is on sys.path (pyproject.toml)
 
+from health_dashboard import appconfig
 from health_dashboard.analysis.annotation_effects import load_exclusions
 from health_dashboard.config import Paths
 from health_dashboard.context import Context
@@ -44,7 +44,7 @@ def run_scores(fx, data_dir=None):
         strain.compute(ctx, verbose=False)
         recovery.compute(ctx, verbose=False)
         healthspan.compute(ctx, verbose=False)
-        config = json.loads(ctx.paths.scores_config.read_text(encoding="utf-8"))
+        config = appconfig.load(ctx.paths, "scores_config")
     return {"tables": read_scores(fx.health_db), "config": config}
 
 
@@ -56,6 +56,16 @@ def read_scores(db_path):
                 for t, order in SCORE_TABLES.items()}
     finally:
         conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_cloud_env(monkeypatch):
+    """The suite tests the PC setup (files in the data folder) unless a test
+    sets these itself, so a machine or CI job that has them set for real
+    (GitHub Actions, Vercel) runs the same tests."""
+    for name in ("HEALTH_SETTINGS_JSON", "HEALTH_SCORES_CONFIG_JSON", "VAPID_PRIVATE_KEY", "HEALTH_LOG_STDOUT",
+                 "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(scope="session")

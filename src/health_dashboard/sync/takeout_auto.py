@@ -53,7 +53,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .. import locks, procs
-from ..config import get_paths
+from ..config import append_log, get_paths
 
 DOWNLOADS = Path.home() / "Downloads"
 
@@ -88,9 +88,7 @@ class Files:
 
 
 def log(f: Files, msg: str) -> None:
-    f.log.parent.mkdir(parents=True, exist_ok=True)
-    with open(f.log, "a", encoding="utf-8") as fh:
-        fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    append_log(f.log, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
 
 
 def load_state(f: Files) -> dict:

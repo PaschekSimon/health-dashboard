@@ -138,6 +138,23 @@ Paths come from environment variables, with defaults for a checkout of this repo
 | `HEALTH_ALLOWED_HOSTS` | | extra host names the API answers to (see below) |
 | `APP_PASSWORD`, `SESSION_SECRET` | | turn on the password login (see [docs/api.md](docs/api.md#login)); unset on the PC |
 
+On a host without a data folder (a cloud function, a CI job) the settings and
+secrets can come from the environment instead. The files stay the fallback, so
+the PC needs none of these:
+
+| Variable | Instead of |
+|---|---|
+| `HEALTH_SETTINGS_JSON` | `data/settings.json` (same JSON) |
+| `HEALTH_SCORES_CONFIG_JSON` | `data/scores_config.json` (same JSON) |
+| `VAPID_PRIVATE_KEY` | `data/push_vapid.pem` (its whole text) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | `google_client.json` and `google_tokens.json`; tokens from here are never written to disk |
+| `HEALTH_LOG_STDOUT=1` | log files in `data/logs/` (logs go to stdout) |
+
+`settings.json` and `scores_config.json` are also copied into an `app_config`
+table in `health.db` whenever the file changes, so a copy of the database
+carries them. Without the file, they are read from that table. The file wins
+when both exist; the environment wins over both.
+
 ### Phone access (optional)
 
 The API stays bound to `127.0.0.1`. To open the dashboard on your phone, install

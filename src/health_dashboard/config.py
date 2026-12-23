@@ -13,9 +13,13 @@ override them:
                                 where google-health-mcp kept it
     GOOGLE_HEALTH_MCP_CONFIG_DIR   the Google login, see google/config.py
     HEALTH_FRONTEND_DIR         the built web app served at /app/
+    HEALTH_LOG_STDOUT           1/true/yes/on: logs (sync.log, takeout.log,
+                                backend.log) go to stdout instead of data/logs,
+                                for a host without a writable data folder
 """
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,6 +72,21 @@ def get_paths() -> Paths:
         mcp_db=Path(env("GOOGLE_HEALTH_MCP_DB_PATH") or DEFAULT_MCP_DB).expanduser(),
         frontend=Path(env("HEALTH_FRONTEND_DIR") or REPO / "web" / "dist").expanduser(),
     )
+
+
+def log_to_stdout() -> bool:
+    return os.environ.get("HEALTH_LOG_STDOUT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def append_log(path: Path, text: str) -> None:
+    """Add text to the log file at path, or print it when HEALTH_LOG_STDOUT is set."""
+    if log_to_stdout():
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(text)
 
 
 def child_env(paths: Paths) -> dict:

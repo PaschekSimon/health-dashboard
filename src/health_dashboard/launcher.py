@@ -9,12 +9,13 @@ keeps running after this ends; its output goes to data/logs/backend.log.
 """
 
 import argparse
+import sys
 import time
 import urllib.request
 import webbrowser
 
 from . import procs
-from .config import child_env, get_paths
+from .config import child_env, get_paths, log_to_stdout
 
 PORT = 8765
 
@@ -35,10 +36,13 @@ def main(argv=None):
     url = f"http://127.0.0.1:{args.port}/"
     if not api_up(url):
         paths = get_paths()
-        paths.logs.mkdir(parents=True, exist_ok=True)
-        with open(paths.logs / "backend.log", "ab") as log:
-            procs.spawn(procs.module_cmd("health_dashboard", "serve", "--port", args.port, background=True),
-                        log=log, env=child_env(paths))
+        cmd = procs.module_cmd("health_dashboard", "serve", "--port", args.port, background=True)
+        if log_to_stdout():
+            procs.spawn(cmd, log=sys.stdout, env=child_env(paths))
+        else:
+            paths.logs.mkdir(parents=True, exist_ok=True)
+            with open(paths.logs / "backend.log", "ab") as log:
+                procs.spawn(cmd, log=log, env=child_env(paths))
         for _ in range(40):
             if api_up(url):
                 break

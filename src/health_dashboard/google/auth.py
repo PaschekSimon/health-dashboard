@@ -129,6 +129,20 @@ _cached_google_client = None
 _google_token_lock = threading.Lock()
 
 
+def _env_login():
+    """(client, tokens) from GOOGLE_CLIENT_ID / _SECRET / _REFRESH_TOKEN, or
+    None when none of them is set. Some but not all set is a refusal that
+    names the missing ones (never a value)."""
+    found = config.env_login()
+    if found is None:
+        return None
+    missing = [n for n in config.ENV_LOGIN if n not in found]
+    if missing:
+        raise TokenRefused(f"Google login from the environment is incomplete: {', '.join(missing)} not set.")
+    return ({"client_id": found["GOOGLE_CLIENT_ID"], "client_secret": found["GOOGLE_CLIENT_SECRET"]},
+            {"refresh_token": found["GOOGLE_REFRESH_TOKEN"], "expires_at": 0})
+
+
 def _load_google_client() -> dict:
     """Return the client credentials from Google's downloaded Desktop-client file.
 
@@ -266,10 +280,16 @@ def _refresh_google_token(force: bool = False) -> str:
     global _cached_google_tokens, _cached_google_client
 
     with _google_token_lock:
-        if _cached_google_tokens is None:
-            _cached_google_tokens = _load_json(config.tokens_path())
-        if _cached_google_client is None:
-            _cached_google_client = _load_google_client()
+        from_env = _env_login()
+        if from_env is not None:
+            # Kept in memory only: the tokens never go to a file.
+            if _cached_google_client is None or _cached_google_tokens is None:
+                _cached_google_client, _cached_google_tokens = from_env
+        else:
+            if _cached_google_tokens is None:
+                _cached_google_tokens = _load_json(config.tokens_path())
+            if _cached_google_client is None:
+                _cached_google_client = _load_google_client()
 
         expires_at = _cached_google_tokens.get("expires_at", 0)
         if not isinstance(expires_at, (int, float)) or isinstance(expires_at, bool):
@@ -312,7 +332,8 @@ def _refresh_google_token(force: bool = False) -> str:
             raise TokenRefused("Google returned no access token. Run: health auth")
 
         _cached_google_tokens = _google_token_store(payload, _cached_google_tokens)
-        _save_json(config.tokens_path(), _cached_google_tokens)
+        if from_env is None:
+            _save_json(config.tokens_path(), _cached_google_tokens)
         logger.info("Google token refreshed successfully")
         return _cached_google_tokens["access_token"]
 
@@ -336,17 +357,23 @@ def refresh_google_token(force: bool = False) -> str:
 
 def invalidate_google_token_cache():
     """Clear the in-memory Google token cache."""
-    global _cached_google_tokens
+    global _cached_google_tokens, _cached_google_client
     with _google_token_lock:
         _cached_google_tokens = None
+        if config.env_login() is not None:
+            _cached_google_client = None
 
 
 def granted_scopes() -> str | None:
     """The scopes the stored grant holds, as Google reported them, or None.
 
     Never raises: this feeds a note, and a token file that cannot be read is
-    reported by whatever tries to use it.
+    reported by whatever tries to use it. With the login from the environment
+    the scopes are known once a refresh in this process has reported them.
     """
+    if config.env_login() is not None:
+        scope = (_cached_google_tokens or {}).get("scope")
+        return scope if isinstance(scope, str) else None
     try:
         scope = json.loads(config.tokens_path().read_text()).get("scope")
     except Exception:

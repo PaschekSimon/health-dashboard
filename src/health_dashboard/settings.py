@@ -1,4 +1,5 @@
-"""Per-user settings, read from data/settings.json (not in git):
+"""Per-user settings, read from data/settings.json (not in git), or from the
+app_config table / HEALTH_SETTINGS_JSON where there is no file (appconfig.py):
 
     {"watch": "Pixel Watch 3", "watch_start": "2026-08-19"}
 
@@ -11,11 +12,11 @@ watch_start  first day of watch data. Missing: the first day of that watch's
 Read when `load_settings()` is called, never at import.
 """
 
-import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from . import appconfig
 from .config import Paths, get_paths
 from .devices import device_name
 
@@ -42,7 +43,7 @@ def _first_watch_day(health_db, watch):
 
 def load_settings(paths: Paths | None = None) -> UserSettings:
     paths = paths or get_paths()
-    s = json.loads(paths.settings.read_text(encoding="utf-8")) if paths.settings.exists() else {}
+    s = appconfig.load(paths, "settings")
     watch = device_name(s.get("watch", DEFAULT_WATCH))
     start = date.fromisoformat(s["watch_start"]) if s.get("watch_start") else _first_watch_day(paths.health_db, watch)
     return UserSettings(watch=watch, watch_start=start)
