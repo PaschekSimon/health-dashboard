@@ -73,3 +73,14 @@ def test_non_run_workouts_have_zone_minutes(api_data):
         detail = client.get(f"/runs/{other['id']}").json()
     assert sum(z["minutes"] or 0 for z in detail["hr_zones"]["zones"]) > 0
     assert other["pct_below_vigorous"] is None  # the easy share stays a running figure
+
+
+def test_every_get_route_answers_under_api_too(api_data):
+    """The web app calls /api/... (Vercel serves the function there); the PC's
+    backend answers the same paths with the same data."""
+    todo = cam.routes(api_data.today, (api_data.today - api_data.start).days)
+    with TestClient(cam.appmod.app) as client:
+        for url, _, _ in todo[:12]:
+            plain, prefixed = client.get(url), client.get("/api" + url)
+            assert prefixed.status_code == plain.status_code == 200, url
+            assert prefixed.json() == plain.json(), url

@@ -2,6 +2,9 @@
 
 The dashboard, built with Vite. The backend serves the build at
 http://127.0.0.1:8765/app/ (the installed phone app uses the same address).
+On Vercel the CDN serves it at `/app/` instead ([docs/vercel.md](../docs/vercel.md)).
+The app calls the API under `/api/...` (`src/api/client.ts`), which works in
+both places.
 
 ## Build it (once, and after each change or `git pull`)
 

@@ -47,6 +47,28 @@ async def lifespan(_app):
 app = FastAPI(title="Health backend", version="1.1", lifespan=lifespan)
 
 
+class ApiPrefix:
+    """Serve every route under /api too. The web app calls /api/... everywhere:
+    on Vercel only /api/* reaches this function (vercel.json), and on the PC
+    the same paths work. The prefix moves into root_path, so the routes stay
+    as they are and /api/docs finds /api/openapi.json."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            path = scope["path"]
+            if path == "/api" or path.startswith("/api/"):
+                scope = dict(scope, path=path[4:] or "/", root_path=scope.get("root_path", "") + "/api")
+                if "raw_path" in scope and scope["raw_path"]:
+                    scope["raw_path"] = scope["raw_path"][4:] or b"/"
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(ApiPrefix)
+
+
 # ------------------------------------------------------------- guard ----
 # On the PC the API has no login: it trusts whoever can reach it (this PC, and
 # your tailnet through `tailscale serve`). With APP_PASSWORD set, and always on

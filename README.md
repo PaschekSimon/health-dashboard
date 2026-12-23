@@ -185,6 +185,11 @@ refuses writes that another website's page sends. If you reach it under
 another name, add that name to the `HEALTH_ALLOWED_HOSTS` environment variable
 (comma-separated) before starting the backend.
 
+### Hosting on Vercel (optional)
+
+The web app and the API can also run on Vercel, with the data in Turso and a
+password login: see [docs/vercel.md](docs/vercel.md).
+
 ## Staying up to date
 
 Opening the dashboard starts a sync (skipped if one finished in the last
@@ -228,7 +233,8 @@ src/health_dashboard/
   analysis/, scores/      baselines, daily check, run and weekly reports; Strain, Recovery, Sleep, Healthspan
 web/        the dashboard (React + TypeScript, Vite): src/ (views, charts.js, style.css, vendored
             Leaflet and fonts), public/ (manifest, app icons); the build in dist/ is not committed
-docs/       scores.md (how the scores work), api.md (endpoints, MCP tools), google-setup.md
+api/        the Vercel entry point (index.py) and the function's requirements; vercel.json sits at the top
+docs/       scores.md (how the scores work), api.md (endpoints, MCP tools), google-setup.md, vercel.md
 tests/      pytest suite on synthetic data, golden/scores.json (the expected scores), smoke/ (live checks),
             google_api/ (the Google code's tests, from google-health-mcp)
 data/       your data, created on first sync, never committed
