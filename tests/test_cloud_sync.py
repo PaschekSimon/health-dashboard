@@ -313,7 +313,7 @@ def test_keepalive_enables_both_workflows(tmp_path, monkeypatch):
     enabled = []
     monkeypatch.setattr(github, "enable", enabled.append)
     c = TestClient(appmod.app, base_url="https://testserver")
-    assert c.get("/cron/keepalive").status_code == 401
+    assert c.get("/api/cron/keepalive").status_code == 401
     r = c.get("/cron/keepalive", headers={"Authorization": f"Bearer {CRON}"})
     assert r.status_code == 200 and r.json() == {"workflows": {"sync.yml": "enabled", "morning.yml": "enabled"}}
     assert enabled == ["sync.yml", "morning.yml"]
