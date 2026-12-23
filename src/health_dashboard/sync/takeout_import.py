@@ -11,7 +11,8 @@ records. This loads those into health.db as takeout_* tables:
     python -m health_dashboard takeout-import "path/to/Takeout/Google Health"
 
 The export is read as data only. Rows are keyed by time (or date) and source,
-so importing a newer export again replaces rows instead of duplicating them.
+so importing a newer export again updates rows instead of duplicating them,
+and only rows that are new or changed get written.
 Times are stored as UTC epoch seconds, with the local UTC offset in seconds
 beside them. The export gives most times in UTC without an offset, so the offset
 is taken from the nearest earlier heart-rate sample in hr_samples.
@@ -29,6 +30,8 @@ from pathlib import Path
 from ..config import get_paths
 from ..devices import device_name
 from ..settings import load_settings
+from ..writes import changes, upsert_changed
+from ..writes import report as report_written
 
 PA = "Physical Activity_GoogleData"
 
@@ -145,8 +148,9 @@ class Offsets:
 
 
 def load(conn, table, ncols, row_iter):
-    sql = f"INSERT OR REPLACE INTO {table} VALUES ({', '.join('?' * ncols)})"
-    conn.executemany(sql, row_iter)
+    """Insert new rows and update changed ones: a monthly export repeats every
+    earlier day, and those rows then cost no writes."""
+    upsert_changed(conn, table, row_iter)
 
 
 def timed_series(root, folder, prefix, off, since, build):
@@ -329,9 +333,11 @@ def main(argv=None) -> int:
     since = load_settings(paths).watch_start.isoformat()
     conn = sqlite3.connect(paths.health_db)
     conn.executescript(SCHEMA)
+    start = changes(conn)
     with conn:
         import_all(conn, root, Offsets(conn), since)
     report(conn)
+    report_written(changes(conn) - start)
     conn.close()
     return 0
 

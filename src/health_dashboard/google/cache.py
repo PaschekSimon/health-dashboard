@@ -11,6 +11,7 @@ no longer updated.
 import json
 import os
 import sqlite3
+import threading
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -334,13 +335,34 @@ def _upsert(conn: sqlite3.Connection, table: str, row: dict) -> None:
         return
 
     # Nothing reaches this SQL text unchecked: every name is a column the table has.
-    conn.execute(
+    # The WHERE skips rows whose values are all the same already: a re-read
+    # day then costs no write (the cache may live on Turso, which counts them).
+    cur = conn.execute(
         f"INSERT INTO {table} ({', '.join(columns)}) "
         f"VALUES ({', '.join(':' + c for c in columns)}) "
         f"ON CONFLICT({', '.join(keys)}) DO UPDATE SET "
-        + ", ".join(f"{c} = excluded.{c}" for c in updatable),
+        + ", ".join(f"{c} = excluded.{c}" for c in updatable)
+        + " WHERE " + " OR ".join(f"{table}.{c} IS NOT excluded.{c}" for c in updatable),
         row,
     )
+    _count_written(cur.rowcount)
+
+
+_written = 0
+_written_lock = threading.Lock()
+
+
+def _count_written(n: int) -> None:
+    global _written
+    if n and n > 0:
+        with _written_lock:
+            _written += n
+
+
+def rows_written() -> int:
+    """Data rows the upserts of this process have written (the job runner
+    shows it per step)."""
+    return _written
 
 
 def save_heart_rate_row(conn: sqlite3.Connection, row: dict):

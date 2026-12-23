@@ -24,6 +24,7 @@ import statistics
 from datetime import timedelta
 
 from ..context import Context
+from ..writes import changes, report, sync_table
 from . import baseline as bl
 
 FLAG_SIGNALS = ["rhr", "ln_rmssd", "nrem_hr", "breathing", "skin_temp"]
@@ -101,11 +102,8 @@ def run(ctx):
                      "hrv_ln": nights[night].get("ln_rmssd"), "hrv7_mean": mean7, "hrv_band_lo": lo,
                      "hrv_band_hi": hi, "hrv_status": status, "hrv7_cv": cv7})
 
-    cols = list(rows[0])
-    health.execute("DROP TABLE IF EXISTS analysis_daily")
-    health.execute(f"CREATE TABLE analysis_daily ({', '.join(c + (' TEXT PRIMARY KEY' if c == 'night' else '') for c in cols)})")
-    health.executemany(f"INSERT INTO analysis_daily VALUES ({', '.join('?' * len(cols))})",
-                       [tuple(r[c] for c in cols) for r in rows])
+    # only new, changed or vanished rows are written (sync_table), not the whole table
+    sync_table(health, "analysis_daily", list(rows[0]), "night", rows)
     health.commit()
     return rows
 
@@ -133,11 +131,14 @@ def main(argv=None):
     ap.add_argument("--from", dest="start", help="print from this wake date instead, e.g. 2026-09-25")
     args = ap.parse_args(argv)
     with Context.open() as ctx:
+        start = changes(ctx.health)
         rows = run(ctx)
+        written = changes(ctx.health) - start
     shown = [r for r in rows if r["night"] >= args.start] if args.start else rows[-args.days:]
     print("z-scores: positive = worse than your baseline. AMBER: one signal > 2 or two > 1.5; "
           "RED: AMBER two nights running.")
     print_rows(shown)
+    report(written)
 
 
 if __name__ == "__main__":

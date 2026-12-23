@@ -20,7 +20,10 @@ and a window at a time, in order. Nothing before the first watch day is
 read, and each run deletes the phone's step days before it from the daily
 cache (`health daily-sync --since` would bring them back). Rows are keyed by time and source, so
 re-reading never duplicates. Times are stored as UTC epoch seconds, with the
-local UTC offset in seconds beside them for grouping by local day.
+local UTC offset in seconds beside them for grouping by local day. A row is
+only written when it is new or one of its values changed, so the re-read of
+the overlap costs almost no writes (the database may live on Turso, which
+counts them); the run ends with `rows written: N`.
 """
 
 import argparse
@@ -35,7 +38,9 @@ from ..devices import device_name
 from ..google import transport
 from ..google.api import HealthRateLimitError, daily_roll_up, list_google_data_points
 from ..google.transport import GoogleTransport  # noqa: F401  (re-exported for tests)
+from ..scores import cache as score_cache
 from ..settings import load_settings
+from ..writes import changes, report, table_info, upsert_sql
 
 OVERLAP_DAYS = 2
 WORKERS = 6
@@ -324,9 +329,11 @@ def fetch(data_type: str, first: date, last: date) -> list[dict]:
 def store(conn, data_type: str, results) -> int:
     """Write one type's windows in order, committing and moving sync_state on
     after each, so a failed window keeps the ones before it. `results` yields
-    (last day, points); an error it raises stops this type there."""
-    table, build, ncols = TYPES[data_type][:3]
-    sql = f"INSERT OR REPLACE INTO {table} VALUES ({', '.join('?' * ncols)})"
+    (last day, points); an error it raises stops this type there. Returns the
+    points read; only new or changed rows are written."""
+    table, build = TYPES[data_type][:2]
+    # re-read rows mostly exist already: insert new ones, update only changed ones
+    sql = upsert_sql(table, *table_info(conn, table))
     total = 0
     for last, points in results:
         conn.executemany(sql, build(points))
@@ -394,13 +401,18 @@ def main(argv=None) -> int:
     transport.install()
     conn = sqlite3.connect(paths.health_db)
     conn.executescript(SCHEMA)
+    score_cache.upgrade_triggers(conn)
     failed = False
+    start = last = changes(conn)
     for data_type, n, error in sync_types(conn, args.types, args.since, date.today(), first_day):
+        now = changes(conn)
+        written, last = now - last, now
         if error is None:
-            print(f"{data_type:24} {n:>9} points", flush=True)
+            print(f"{data_type:24} {n:>9} points {written:>8} written", flush=True)
         else:
             failed = True
             print(f"{data_type:24} FAILED: {error}", file=sys.stderr, flush=True)
+    report(changes(conn) - start)
     conn.close()
     try:
         if n := prune_before_watch(paths.mcp_db, first_day):

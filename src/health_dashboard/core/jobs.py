@@ -4,7 +4,8 @@ A sync job runs, in order:
   mcp_cache       health_dashboard daily-sync  (daily values, sleep, workouts into the daily cache)
   health_sync     health_dashboard sync   (intraday samples into health.db)
   daily_check, run_report, weekly_summary, run_scores   (derived tables)
-each as its own process of this environment's Python. (The step keeps the
+each as its own process of this environment's Python. Each step ends its
+output with `rows written: N`, stored in its step record as rows_written. (The step keeps the
 name mcp_cache from when google-health-mcp filled that cache; it is stored in
 sync_runs and shown by the API.) A recompute job
 runs only the derived steps (after a confirmed alcohol or illness annotation
@@ -37,6 +38,7 @@ from datetime import datetime, timedelta
 
 from .. import locks, procs
 from ..config import append_log, child_env, get_paths
+from ..writes import ROWS_WRITTEN
 
 OPEN_MIN_INTERVAL = timedelta(minutes=15)
 STALE_LOCK = 30 * 60          # same as sync_on_access.py
@@ -236,6 +238,15 @@ def _log(paths, text):
     append_log(paths.sync_log, text)
 
 
+def rows_written(output):
+    """The `rows written: N` a step prints at its end (writes.report), or None."""
+    found = None
+    for line in output.splitlines():
+        if line.startswith(ROWS_WRITTEN) and line[len(ROWS_WRITTEN):].strip().isdigit():
+            found = int(line[len(ROWS_WRITTEN):])
+    return found
+
+
 def _run_steps(paths, conn, run_id, steps):
     results, failed = [], []
     env = child_env(paths)
@@ -254,6 +265,8 @@ def _run_steps(paths, conn, run_id, steps):
         _log(paths, f"--- {name} (exit {code}) ---\n{out if name in ('mcp_cache', 'health_sync') or code else ''}")
         step.update(finished=_now(), seconds=round(time.time() - t0, 1), exit=code,
                     status="ok" if code == 0 else "failed")
+        if (written := rows_written(out)) is not None:
+            step["rows_written"] = written
         if code != 0:
             step["output_tail"] = out[-1500:]
             failed.append(name)

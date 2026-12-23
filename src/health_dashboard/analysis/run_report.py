@@ -28,6 +28,7 @@ import statistics
 import xml.etree.ElementTree as ET
 
 from ..context import Context
+from ..writes import changes, report, sync_table
 from . import baseline as bl
 
 WARMUP_S = 300
@@ -250,11 +251,8 @@ def run(ctx):
             add_zone_minutes(row, hr, bl.hr_zones(health, w["day"]))
         rows.append(row)
 
-    cols = list(rows[0])
-    health.execute("DROP TABLE IF EXISTS analysis_workouts")
-    health.execute(f"CREATE TABLE analysis_workouts ({', '.join(c + (' TEXT PRIMARY KEY' if c == 'log_id' else '') for c in cols)})")
-    health.executemany(f"INSERT INTO analysis_workouts VALUES ({', '.join('?' * len(cols))})",
-                       [tuple(r[c] for c in cols) for r in rows])
+    # only new, changed or vanished rows are written (sync_table), not the whole table
+    sync_table(health, "analysis_workouts", list(rows[0]), "log_id", rows)
     health.commit()
     return rows, hr_max
 
@@ -265,7 +263,9 @@ def f(v, spec):
 
 def main(argv=None):
     with Context.open() as ctx:
+        start = changes(ctx.health)
         rows, hr_max = run(ctx)
+        written = changes(ctx.health) - start
     runs = [r for r in rows if r["type"] == "RUNNING"]
     print(f"Max HR {hr_max} (from Google's zones). Zone minutes: L=light M=moderate V=vigorous P=peak.")
     print(f"{'date':10} {'km':>4} {'min':>4} {'avgHR':>5} {'L':>4} {'M':>4} {'V':>4} {'P':>4} "
@@ -282,6 +282,7 @@ def main(argv=None):
         h = r["end_local_h"]
         print(f"{r['date']:10} {r['type']:18} {r['minutes']:4.0f} {f(r['avg_hr'], '5.0f'):>5} {r['trimp']:6.0f}"
               f"  {int(h):02d}:{int(h % 1 * 60):02d}")
+    report(written)
 
 
 if __name__ == "__main__":

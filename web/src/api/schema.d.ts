@@ -1986,6 +1986,11 @@ export interface components {
             exit: number | null;
             /** Output Tail */
             output_tail: string | null;
+            /**
+             * Rows Written
+             * @description database rows the step wrote (new or changed)
+             */
+            rows_written: number | null;
         };
         /** TableInfo */
         TableInfo: {

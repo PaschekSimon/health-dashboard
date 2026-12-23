@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from .. import appconfig
 from ..analysis.baseline import parse_time  # noqa: F401  (re-exported)
+from ..writes import upsert_changed
 from . import cache as score_cache
 
 BASE_NIGHTS = 30                 # robust baseline: last 30 eligible nights
@@ -161,13 +162,13 @@ def spearman(xs, ys):
 
 def write_rows(health, table, columns, key, rows):
     """Create `table` if needed (first column(s) in `key` form the primary key)
-    and upsert rows (list of dicts)."""
+    and upsert rows (list of dicts), writing only rows that are new or changed:
+    the scores are recomputed over the whole history each run, but most days
+    come out the same."""
     cols = ", ".join(f"{c} {'TEXT' if c in key or c in ('band', 'flags', 'hrv_source', 'variant', 'metric', 'unit', 'name', 'note') else 'REAL'}"
                      for c in columns)
     health.execute(f"CREATE TABLE IF NOT EXISTS {table} ({cols}, PRIMARY KEY ({', '.join(key)}))")
-    ph = ", ".join("?" for _ in columns)
-    health.executemany(f"INSERT OR REPLACE INTO {table} ({', '.join(columns)}) VALUES ({ph})",
-                       [[r.get(c) for c in columns] for r in rows])
+    upsert_changed(health, table, [[r.get(c) for c in columns] for r in rows], columns, key)
     health.commit()
 
 

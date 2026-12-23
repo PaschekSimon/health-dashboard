@@ -13,6 +13,7 @@ frozen calibration (Strain k, Recovery weights) lives in scores_config.json.
 import argparse
 
 from ..context import Context
+from ..writes import changes, report
 from . import common as sc
 from . import healthspan, recovery, strain
 
@@ -35,7 +36,9 @@ def main(argv=None):
     ap.add_argument("--full", action="store_true", help="rebuild the raw-data cache from scratch")
     args = ap.parse_args(argv)
     with Context.open() as ctx:
+        start = changes(ctx.health)
         run(ctx, recalibrate=args.recalibrate, retune=args.retune, full=args.full)
+        report(changes(ctx.health) - start)
 
 
 if __name__ == "__main__":
