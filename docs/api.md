@@ -169,7 +169,7 @@ night's sleep isn't in the daily cache yet it starts a sync (reason
 `morning`) and waits for it; if the night is still missing, the next run tries
 again, so the push follows the watch's sync of your night. Subscribe a browser
 on the Long-term tab ("Morning check-in"); that needs HTTPS (e.g. `tailscale
-serve`) or localhost. The VAPID key pair lives in `data/push_vapid.pem`.
+serve`) or localhost. The VAPID key pair lives in `data/push_vapid.pem`, or comes from `VAPID_PRIVATE_KEY` (the PEM text) when that is set.
 `health morning --test` sends a test, `--dry-run` prints what it would send.
 
 ## MCP server "health-app"

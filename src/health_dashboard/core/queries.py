@@ -11,6 +11,7 @@ import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
+from .. import appconfig
 from ..config import get_paths
 from ..naps import is_nap, local_start
 from ..settings import load_settings
@@ -474,10 +475,7 @@ def trend(db, metric, date_from=None, date_to=None):
 # ------------------------------------------------------- explain score ----
 
 def _config(db):
-    try:
-        return json.loads(db.paths.scores_config.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return appconfig.load(db.paths, "scores_config")
 
 
 def explain_score(db, day, score):

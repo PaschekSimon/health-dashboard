@@ -12,6 +12,7 @@ import math
 import statistics
 from datetime import datetime, timezone
 
+from .. import appconfig
 from ..analysis.baseline import parse_time  # noqa: F401  (re-exported)
 from . import cache as score_cache
 
@@ -33,17 +34,14 @@ def local_midnight_utc(d, offset):
 # ------------------------------------------------------------- config ----
 # Frozen calibration (Strain k, Recovery weights), fitted on your own history
 # the first time the scores run; personal, so it lives with the data
-# (ctx.paths.scores_config).
+# (data/scores_config.json and the app_config table, see appconfig.py).
 
 def load_config(ctx):
-    path = ctx.paths.scores_config
-    if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return {}
+    return appconfig.load(ctx.paths, "scores_config")
 
 
 def save_config(ctx, cfg):
-    ctx.paths.scores_config.write_text(json.dumps(cfg, indent=2, default=str), encoding="utf-8")
+    appconfig.save(ctx.paths, "scores_config", cfg)
 
 
 # ---------------------------------------------------------------- age ----

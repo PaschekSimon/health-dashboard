@@ -36,7 +36,7 @@ import time
 from datetime import datetime, timedelta
 
 from .. import locks, procs
-from ..config import child_env, get_paths
+from ..config import append_log, child_env, get_paths
 
 OPEN_MIN_INTERVAL = timedelta(minutes=15)
 STALE_LOCK = 30 * 60          # same as sync_on_access.py
@@ -233,9 +233,7 @@ def start_recompute(origin="api", paths=None):
 # ----------------------------------------------------------------- run ----
 
 def _log(paths, text):
-    paths.logs.mkdir(parents=True, exist_ok=True)
-    with open(paths.sync_log, "a", encoding="utf-8") as f:
-        f.write(text)
+    append_log(paths.sync_log, text)
 
 
 def _run_steps(paths, conn, run_id, steps):

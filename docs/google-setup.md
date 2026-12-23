@@ -54,3 +54,8 @@ The sign-in listens on `localhost:8081` for Google's answer, so that port must
 be free. Tokens go to `google_tokens.json` in the same folder. Access tokens
 last an hour and refresh automatically; the refresh token does not rotate, so
 the file can be copied to another machine.
+
+On a machine without these files (a scheduled CI job), set `GOOGLE_CLIENT_ID`
+and `GOOGLE_CLIENT_SECRET` (from `google_client.json`) and
+`GOOGLE_REFRESH_TOKEN` (from `google_tokens.json`) instead. All three must be
+set; the access token then lives in memory only and nothing is written back.

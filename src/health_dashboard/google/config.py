@@ -11,6 +11,11 @@ working:
     GOOGLE_HEALTH_MCP_CONFIG_DIR   google_client.json and google_tokens.json;
                                    default ~/.config/google-health-mcp
     GOOGLE_HEALTH_MCP_OFFLINE      1/true/yes/on: never call Google
+
+On a host without those files (GitHub Actions), the login comes from the
+environment instead, and nothing is written back:
+
+    GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN
 """
 
 import os
@@ -31,6 +36,15 @@ def client_path() -> Path:
 
 def tokens_path() -> Path:
     return config_dir() / "google_tokens.json"
+
+
+ENV_LOGIN = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN")
+
+
+def env_login() -> dict | None:
+    """{name: value} of the login variables that are set, or None if none is."""
+    found = {n: os.environ[n].strip() for n in ENV_LOGIN if os.environ.get(n, "").strip()}
+    return found or None
 
 
 def offline() -> bool:

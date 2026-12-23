@@ -19,18 +19,27 @@ from .handlers import GOOGLE_SYNC_HANDLERS
 
 def checks():
     """Yield (status, what, detail); status is ok, warn or fail."""
-    try:
-        auth._load_google_client()
-        yield "ok", "client file", str(config.client_path())
-    except auth.TokenRefused as e:
-        yield "fail", "client file", str(e)
-        return
+    if config.env_login() is not None:
+        try:
+            auth._env_login()
+            yield "ok", "client", "from GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REFRESH_TOKEN"
+        except auth.TokenRefused as e:
+            yield "fail", "client", str(e)
+            return
+        tokens = {}
+    else:
+        try:
+            auth._load_google_client()
+            yield "ok", "client file", str(config.client_path())
+        except auth.TokenRefused as e:
+            yield "fail", "client file", str(e)
+            return
 
-    try:
-        tokens = json.loads(config.tokens_path().read_text())
-    except (OSError, ValueError):
-        yield "fail", "login", f"no readable {config.tokens_path().name}; run: health auth"
-        return
+        try:
+            tokens = json.loads(config.tokens_path().read_text())
+        except (OSError, ValueError):
+            yield "fail", "login", f"no readable {config.tokens_path().name}; run: health auth"
+            return
     if not config.offline():
         try:
             auth.refresh_google_token(force=True)
