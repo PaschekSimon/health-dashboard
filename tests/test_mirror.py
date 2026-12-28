@@ -195,33 +195,39 @@ CACHE_URL = os.environ.get("TURSO_TEST_CACHE_URL")
 
 @pytest.mark.skipif(not (HEALTH_URL and CACHE_URL), reason="no libSQL server (TURSO_TEST_HEALTH_URL)")
 def test_mirror_on_libsql_server(tmp_path, monkeypatch):
-    """Download from a real libSQL server, run, and read the result back from it."""
+    """The writes against a real libSQL server (Hrana, floats included). The
+    download needs Turso's export endpoint, which a local server doesn't have,
+    so the copies are made from the same files that are uploaded."""
     import test_db_remote as tdr
+    import test_scores_golden as golden
     monkeypatch.delenv(db.DRIVER_ENV, raising=False)
     monkeypatch.setenv("TURSO_HEALTH_URL", HEALTH_URL)
     monkeypatch.setenv("TURSO_CACHE_URL", CACHE_URL)
     monkeypatch.setenv("TURSO_AUTH_TOKEN", os.environ.get("TURSO_TEST_AUTH_TOKEN", ""))
     fx = make_fixture(tmp_path / "fx", days=14)
+    with sqlite3.connect(fx.mcp_db) as mcp:
+        mcp.execute("CREATE TABLE IF NOT EXISTS exercise_routes (log_id TEXT PRIMARY KEY, date TEXT NOT NULL, "
+                    "tcx TEXT, provider TEXT)")
     ref = make_fixture(tmp_path / "ref", days=14)
     expected = run_scores(ref)["tables"]
     tdr.upload(fx.health_db, "health")
     tdr.upload(fx.mcp_db, "cache")
-    mirror.open_mirrors()
+    token = os.environ.get("TURSO_TEST_AUTH_TOKEN", "")
+    mirror.register("health", fx.health_db, HEALTH_URL, token)
+    mirror.register("cache", fx.mcp_db, CACHE_URL, token)
     run_all(fx)
-    copy = mirror.active("health").path
-    local = dump(copy)
-    mirror.close_mirrors(flush=True)
+    local = dump(fx.health_db)
+    statements, requests = mirror.close_mirrors(flush=True)["health"]
+    assert statements > 0 and requests < statements
     conn = db.connect("health")
     try:
         for table, rows in local.items():
             if table == "schema":
                 continue
             got = sorted((tuple(r) for r in conn.execute(f'SELECT * FROM "{table}"').fetchall()), key=repr)
-            assert len(got) == len(rows), table
+            assert got == rows, table   # floats too: bit for bit
     finally:
         conn.close()
-    assert read_scores(fx.health_db) is not None
-    import test_scores_golden as golden
     assert golden.differences({"tables": expected, "config": {}},
                               {"tables": read_scores(None), "config": {}}) == []
 
