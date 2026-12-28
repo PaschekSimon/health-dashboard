@@ -238,3 +238,20 @@ and `pace_of_aging` (one value per day the score was computed).
 `get_day`, `get_trend`, `list_runs`, `get_run`, `explain_score` and `get_healthspan` start a sync
 job (`reason=open`, origin `mcp`) in the background when the last successful
 one finished over 3 hours ago, so Claude's next answer has fresh data.
+
+### Over HTTPS, for cloud assistants (Meta Muse)
+
+The API also serves the read tools at `/api/mcp` as Streamable HTTP
+(stateless, JSON answers): `get_day`, `get_trend`, `list_runs`, `get_run`,
+`list_annotations`, `explain_score`, `get_healthspan`, `get_sync_status`. Nothing
+there writes annotations or starts a sync on request.
+
+It needs its own token: set `MCP_TOKEN` (32+ characters, e.g.
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`) in Vercel. Send
+it as `Authorization: Bearer <MCP_TOKEN>`, or, for an app that only takes a URL,
+put it in the address: `https://<app>/api/mcp/<MCP_TOKEN>`. Without `MCP_TOKEN`
+the route answers 404. The token doesn't open the rest of the API, and the app
+password doesn't open the MCP. Change the token to cut an app off.
+
+Whatever the assistant asks goes to its provider with the answers, so this
+sends health data to that company.

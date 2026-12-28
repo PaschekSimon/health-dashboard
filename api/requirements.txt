@@ -3,3 +3,4 @@ fastapi>=0.115
 pywebpush>=2.0
 libsql>=0.1.11
 tzdata  # zoneinfo has no time zone files on Vercel (HEALTH_TZ)
+mcp>=2.2  # the read-only MCP at /api/mcp (remote_mcp.py)
