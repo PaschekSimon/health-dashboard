@@ -187,6 +187,10 @@ def run_steps(conn, run_id, steps, out=print, flush=None):
         if written is not None:
             step["rows_written"] = written
         read = hrana.usage["rows_read"] - read0   # Turso's count (0 on local files)
+        if hrana.TRACE:
+            for k, (n, c) in sorted(hrana.TRACE.items(), key=lambda kv: -kv[1][0])[:12]:
+                out(f"      {n:>9,} {c:>5}x  {k}")
+            hrana.TRACE.clear()
         if code != 0:
             step["output_tail"] = output[-TAIL:]
             failed.append(name)
