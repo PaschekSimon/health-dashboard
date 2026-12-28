@@ -182,15 +182,17 @@ def test_cloud_recompute_runs_the_steps_on_the_server(remote):
     """`health cloud-sync --reason recompute` as the workflow runs it: the
     derived steps' main() in this process against the server, the lock taken
     in sync_runs there, counts only in the output (the Google steps need the
-    network, so they aren't part of this)."""
+    network, so they aren't part of this). Straight on the server: a local
+    libSQL server can't serve the download of mirror.py (Turso's export), and
+    test_mirror.py covers the copies."""
     from health_dashboard import cloud
     lines = []
-    result = cloud.run(reason="recompute", wait=0, out=lines.append)
+    result = cloud.run(reason="recompute", wait=0, out=lines.append, use_mirrors=False)
     assert result["status"] == "ok", result
     assert [s["name"] for s in result["steps"]] == jobs.DERIVED_STEPS
     # The commands score up to the real today (the fixture froze fx.today), so
     # the first run may write; a second one on unchanged data (nearly) doesn't.
-    again = cloud.run(reason="recompute", wait=0, out=lines.append)
+    again = cloud.run(reason="recompute", wait=0, out=lines.append, use_mirrors=False)
     assert again["status"] == "ok" and sum(s["rows_written"] for s in again["steps"]) < 1000, again["steps"]
     conn = jobs.connect()
     try:
