@@ -180,7 +180,29 @@ class Client:
                 if r.will_close:
                     self._close()
                 raise _http_error(r.status, payload)
-            return json.loads(payload)
+            out = json.loads(payload)
+            _count(out.get("results") or ())
+            return out
+
+
+# Rows read and written as Turso reports them, over every client in this
+# process: the free plan caps both per month, so cloud-sync prints them per step.
+usage = {"rows_read": 0, "rows_written": 0}
+
+
+def _count(results):
+    for res in results:
+        r = res.get("response") or {}
+        if r.get("type") == "execute":
+            found = [r.get("result")]
+        elif r.get("type") == "batch":
+            found = (r.get("result") or {}).get("step_results") or []
+        else:
+            found = []
+        for x in found:
+            if x:
+                usage["rows_read"] += int(x.get("rows_read") or 0)
+                usage["rows_written"] += int(x.get("rows_written") or 0)
 
 
 def _error(msg: str, code: str | None = None) -> sqlite3.Error:

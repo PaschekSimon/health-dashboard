@@ -44,7 +44,7 @@ import sys
 import time
 import traceback
 
-from . import cli, db, mirror
+from . import cli, db, hrana, mirror
 from .core import jobs
 
 POLL = 10        # seconds between tries for the lock
@@ -169,7 +169,7 @@ def run_steps(conn, run_id, steps, out=print, flush=None):
     counts as failed and the rest don't run, as the copy is then ahead of Turso."""
     results, failed = [], []
     for name in steps:
-        t0 = time.time()
+        t0, read0 = time.time(), hrana.usage["rows_read"]
         step = {"name": name, "started": jobs._now(), "status": "running"}
         results.append(step)
         _save(conn, run_id, results)
@@ -186,12 +186,14 @@ def run_steps(conn, run_id, steps, out=print, flush=None):
         written = jobs.rows_written(output)
         if written is not None:
             step["rows_written"] = written
+        read = hrana.usage["rows_read"] - read0   # Turso's count (0 on local files)
         if code != 0:
             step["output_tail"] = output[-TAIL:]
             failed.append(name)
         _save(conn, run_id, results)
         out(f"  {name:<15} {step['status']:<7} {step['seconds']:6.1f} s"
             + (f"   rows written {written}" if written is not None else "")
+            + (f"   rows read {read:,}" if read else "")
             + (f"   ({error or f'exit {code}'})" if code else ""))
         if stop:
             failed.extend(steps[len(results):])

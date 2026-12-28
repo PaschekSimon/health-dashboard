@@ -92,7 +92,9 @@ class FakeHrana:
             cols = [{"name": d[0], "decltype": None} for d in cur.description]
             rows = [[_val(v) for v in r] for r in cur.fetchall()] if stmt.get("want_rows", True) else []
         changed = conn.total_changes != before
+        # Turso counts rows scanned; rows returned is close enough here
         return {"cols": cols, "rows": rows, "affected_row_count": max(cur.rowcount, 0),
+                "rows_read": len(rows), "rows_written": max(cur.rowcount, 0),
                 "last_insert_rowid": str(conn.execute("SELECT last_insert_rowid()").fetchone()[0]) if changed else None}
 
     @staticmethod

@@ -184,6 +184,20 @@ def test_read_only_connections_read_the_copy(one_table):
     conn.close()
 
 
+def test_rows_read_and_written_are_counted(one_table):
+    from health_dashboard import hrana
+    _, remote = one_table
+    with FakeHrana(remote) as s:
+        conn = hrana.RawConnection(s.url)
+        read0, written0 = hrana.usage["rows_read"], hrana.usage["rows_written"]
+        conn.execute("INSERT INTO t VALUES (2, 'b')")
+        conn.commit()
+        assert conn.execute("SELECT * FROM t").fetchall() == [(1, "a"), (2, "b")]
+        conn.close()
+    assert hrana.usage["rows_read"] - read0 == 2
+    assert hrana.usage["rows_written"] - written0 == 1
+
+
 def test_http_url():
     assert mirror.http_url("libsql://db-me.turso.io") == "https://db-me.turso.io"
     assert mirror.http_url("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
