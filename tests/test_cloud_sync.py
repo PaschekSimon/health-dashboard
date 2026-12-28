@@ -350,6 +350,7 @@ def test_real_derived_steps_run_in_process(tmp_path, monkeypatch, capsys):
 def test_a_failed_save_to_turso_stops_the_run(cloudenv, monkeypatch):
     """With local copies (mirror.py) a step's writes go to Turso after it; if
     that fails the copy is ahead of Turso, so no later step runs on it."""
+    monkeypatch.setenv("HEALTH_CLOUD_COPIES", "1")
     monkeypatch.setattr(cloud, "open_copies", lambda out=print: True)
     monkeypatch.setattr(cloud.mirror, "close_mirrors", lambda flush=False: {})
     calls = []

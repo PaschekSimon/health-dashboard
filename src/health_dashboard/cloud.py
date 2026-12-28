@@ -15,11 +15,12 @@ own row (reason "scheduled"). A finished run also closes the rows queued
 before it started (their runs would only repeat it); a run that finds its row
 closed that way stops at once.
 
-The steps run on local copies of both databases (mirror.py): over the
-network every statement is a ~0.3 s round trip from the runner to Turso,
-which made a run ~9 minutes. The copies take ~20 s to download; after each
-step what it wrote goes to Turso in one transaction. If the download fails,
-the steps run on Turso directly (slow, but the sync still happens).
+With HEALTH_CLOUD_COPIES=1 the steps run on local copies of both databases
+(mirror.py): over the network every statement is a ~0.3 s round trip from
+the runner to Turso, which makes a run ~9 minutes; with copies it is ~1.5 min.
+OFF by default: each download is a full ~370 MB embedded-replica sync, and
+Turso's free plan allows 3 GB of syncs a month, so 8 runs a day would get
+the databases blocked within a day.
 
 The Actions log is public, so this prints counts only: per step its status,
 seconds and rows written. What the steps print (values, tracebacks) is kept,
@@ -37,6 +38,7 @@ import contextlib
 import importlib
 import io
 import json
+import os
 import logging
 import sys
 import time
@@ -216,7 +218,7 @@ def open_copies(out=print):
 
 
 def run(reason="scheduled", origin="actions", run_id=None, wait=300, allow_empty=False, require_remote=True,
-        out=print, use_mirrors=True):
+        out=print, use_mirrors=None):
     """One cloud job. Returns its sync_runs row (or a stand-in when skipped
     before touching the database)."""
     problem = not_ready(allow_empty, require_remote)
@@ -254,6 +256,8 @@ def run(reason="scheduled", origin="actions", run_id=None, wait=300, allow_empty
         steps = jobs.DERIVED_STEPS if reason == "recompute" else jobs.SYNC_STEPS + jobs.DERIVED_STEPS
         out(f"run #{rid} ({reason}): {len(steps)} steps")
         try:
+            if use_mirrors is None:
+                use_mirrors = os.environ.get("HEALTH_CLOUD_COPIES") == "1"
             local = open_copies(out) if use_mirrors else False
             try:
                 failed = run_steps(conn, rid, steps, out, flush=mirror.flush_mirrors if local else None)

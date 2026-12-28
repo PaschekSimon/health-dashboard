@@ -140,7 +140,7 @@ Actions instead of child processes (`src/health_dashboard/cloud.py`,
   `sync_runs` table: one row may be `running` with a heartbeat (touched at
   every step) under 30 min old. A finished run also closes the rows queued
   before it started (`done by run #N`).
-- The steps run on local copies of both databases (`mirror.py`): each
+- With `HEALTH_CLOUD_COPIES=1` (off by default) the steps run on local copies of both databases (`mirror.py`): each
   statement over the network is a ~0.3 s round trip from the runner to Turso
   in Frankfurt, which made a sync ~9 minutes. The run downloads both databases
   as libSQL embedded replicas (~20 s), runs the steps on plain SQLite copies,
@@ -148,7 +148,9 @@ Actions instead of child processes (`src/health_dashboard/cloud.py`,
   requests). Floats go as integers the server turns back into the same double,
   because Turso parses JSON floats only to within the last digit. If the
   download fails, the steps run on Turso directly; if a step's writes can't be
-  saved, the run stops there.
+  saved, the run stops there. It is off because each download is a full
+  ~370 MB embedded-replica sync, and Turso's free plan allows 3 GB of syncs a
+  month (the databases are blocked past it).
 - The Actions log is public, so it shows counts only (status, seconds and rows
   written per step). A failed step's output stays in its `output_tail`.
 - Runs are skipped without an error while Turso isn't set up or `health.db`
