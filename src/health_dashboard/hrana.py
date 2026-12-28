@@ -23,7 +23,6 @@ from __future__ import annotations
 import base64
 import http.client
 import json
-import os
 import math
 import re
 import sqlite3
@@ -183,19 +182,12 @@ class Client:
                 raise _http_error(r.status, payload)
             out = json.loads(payload)
             _count(out.get("results") or ())
-            if os.environ.get("HEALTH_TRACE_READS"):
-                for req, res in zip(body.get("requests", []), out.get("results") or ()):
-                    if req.get("type") == "execute":
-                        x = ((res.get("response") or {}).get("result") or {})
-                        k = " ".join(req["stmt"]["sql"].split())[:160]
-                        TRACE[k] = [TRACE.get(k, [0, 0])[0] + int(x.get("rows_read") or 0), TRACE.get(k, [0, 0])[1] + 1]
             return out
 
 
 # Rows read and written as Turso reports them, over every client in this
 # process: the free plan caps both per month, so cloud-sync prints them per step.
 usage = {"rows_read": 0, "rows_written": 0}
-TRACE = {}
 
 
 def _count(results):

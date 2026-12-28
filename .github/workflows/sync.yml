@@ -33,7 +33,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      HEALTH_TRACE_READS: "1"
       HEALTH_TZ: Europe/Vienna
       TURSO_HEALTH_URL: ${{ secrets.TURSO_HEALTH_URL }}
       TURSO_CACHE_URL: ${{ secrets.TURSO_CACHE_URL }}
