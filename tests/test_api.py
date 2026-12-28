@@ -100,3 +100,25 @@ def test_today_is_the_app_clocks_day(api_data, monkeypatch):
         plain = client.get("/dashboard").json()
         dated = client.get(f"/dashboard?date={api_data.today}").json()
     assert plain == dated
+
+
+def test_healthspan_for_the_mcp(api_data, monkeypatch):
+    """get_healthspan / explain_score healthspan and the healthspan trend."""
+    from health_dashboard import mcp_server
+    from health_dashboard.core import queries
+    day = api_data.today.isoformat()
+    with queries.Db() as db:
+        hs = queries.healthspan(db, day)
+        assert queries.explain_score(db, day, "healthspan") == hs
+        trend = queries.trend(db, "healthspan_age", api_data.start.isoformat(), day)
+        before = queries.healthspan(db, api_data.start.isoformat())
+    assert hs["computed_on"] <= day and hs["value"] is not None and hs["actual_age"]
+    assert set(hs["variants"]) == set(queries.HEALTHSPAN_VARIANTS)
+    m = hs["variants"]["all"]["metrics"]
+    assert {"vo2max", "rhr", "steps"} <= {x["metric"] for x in m}
+    assert [x["years_adjusted"] or 0 for x in m] == sorted((x["years_adjusted"] or 0 for x in m), reverse=True)
+    assert trend["points"][-1]["value"] == pytest.approx(hs["value"], abs=0.01)
+    assert "error" in before
+    monkeypatch.setattr(mcp_server, "_sync_if_stale", lambda: None)
+    assert mcp_server.get_healthspan(day) == hs
+    assert "error" in mcp_server.get_healthspan("not a date")

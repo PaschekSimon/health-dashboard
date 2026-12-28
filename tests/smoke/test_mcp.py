@@ -49,7 +49,7 @@ async def main():
         tools = {t.name for t in (await s.list_tools()).tools}
         print("tools:", ", ".join(sorted(tools)))
         need = {"get_day", "get_trend", "list_runs", "get_run", "list_annotations", "add_annotation",
-                "explain_score", "sync_now"}
+                "explain_score", "get_healthspan", "sync_now"}
         results.append(("list_tools", need <= tools))
         anns = await call(s, "list_annotations", {"date_from": ago(53), "date_to": ago(4)},
                           lambda j: {a["kind"] for a in j} >= {"illness", "alcohol"})
@@ -62,7 +62,10 @@ async def main():
         runs = await call(s, "list_runs", {"date_from": ago(66), "date_to": ago(4)},
                           lambda j: len(j["runs"]) > 0)
         await call(s, "get_run", {"workout_id": runs["runs"][0]["id"]}, lambda j: "analysis" in j)
-        for score in ("recovery", "sleep", "strain"):
+        await call(s, "get_healthspan", {}, lambda j: j["value"] and j["variants"]["all"]["metrics"])
+        await call(s, "get_trend", {"metric": "healthspan_age", "date_from": ago(30), "date_to": ago(1)},
+                   lambda j: j["summary"]["n"] > 10)
+        for score in ("recovery", "sleep", "strain", "healthspan"):
             await call(s, "explain_score", {"date": ago(7), "score": score}, lambda j: "value" in j)
         a = await call(s, "add_annotation", {"kind": "note", "start": ago(4), "note": "MCP TEST",
                                              "attrs": {"test": True}},

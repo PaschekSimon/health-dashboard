@@ -77,7 +77,8 @@ def get_trend(metric: str, date_from: str, date_to: str) -> dict:
     ids of annotations touching it). Metrics: recovery, hrv_ms, rhr,
     sleep_performance, asleep_min, sleep_min (night only), nap_min (minutes napped
     per day), strain, steps, google_hrv_rmssd,
-    nrem_hr, breathing, skin_temp, spo2, vo2max, weight, trimp, google_readiness."""
+    nrem_hr, breathing, skin_temp, spo2, vo2max, weight, trimp, google_readiness,
+    healthspan_age, pace_of_aging (one value per day the score was computed)."""
     _sync_if_stale()
     with queries.Db() as db:
         try:
@@ -186,11 +187,28 @@ def explain_score(date: str, score: str) -> dict:
     """Break a score down into its components for one date (YYYY-MM-DD).
     score: recovery (z-scores of HRV, resting HR, sleep, breathing x weights,
     penalties, baseline size), sleep (Sufficiency/Consistency/Efficiency/Calm and
-    the sleep need) or strain (load, cardio vs muscular, k, workouts)."""
+    the sleep need), strain (load, cardio vs muscular, k, workouts) or
+    healthspan (same as get_healthspan)."""
     _sync_if_stale()
     with queries.Db() as db:
         try:
             return queries.explain_score(db, date, score)
+        except ValueError as e:
+            return {"error": str(e)}
+
+
+@mcp.tool()
+def get_healthspan(date: str | None = None) -> dict:
+    """Healthspan age (WHOOP-style biological age) as computed on a date
+    (YYYY-MM-DD, default today; the newest score on or before it): the age vs
+    the actual age, pace of aging, and per metric (VO2 max, resting HR, steps,
+    sleep, ...) the value, guideline and years it adds or takes off, biggest
+    lever first. Variants: all days, illness left out, last 30 days. History:
+    get_trend with metric healthspan_age."""
+    _sync_if_stale()
+    with queries.Db() as db:
+        try:
+            return queries.healthspan(db, date)
         except ValueError as e:
             return {"error": str(e)}
 

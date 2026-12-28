@@ -230,8 +230,11 @@ On Linux the command is `/path/to/repo/.venv/bin/health` with `"args": ["mcp"]`.
 
 Tools: `get_day`, `get_trend`, `list_runs`, `get_run`, `list_annotations`,
 `add_annotation` (confirmed only when the user stated the fact), `delete_annotation`,
-`explain_score`, `sync_now`, `get_sync_status`.
+`explain_score` (recovery, sleep, strain, healthspan), `get_healthspan`,
+`sync_now`, `get_sync_status`. The scores themselves are computed by the sync
+(`health scores`); the tools read them. `get_trend` also has `healthspan_age`
+and `pace_of_aging` (one value per day the score was computed).
 
-`get_day`, `get_trend`, `list_runs`, `get_run` and `explain_score` start a sync
+`get_day`, `get_trend`, `list_runs`, `get_run`, `explain_score` and `get_healthspan` start a sync
 job (`reason=open`, origin `mcp`) in the background when the last successful
 one finished over 3 hours ago, so Claude's next answer has fresh data.
