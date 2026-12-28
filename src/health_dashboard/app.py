@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, github, push
+from . import auth, github, push, remote_mcp
 from .config import get_paths
 from .core import annotations as ann
 from .core import checkin, explore, jobs, meta, queries
@@ -616,3 +616,28 @@ class WebApp(StaticFiles):
 
 
 app.mount("/app", WebApp(directory=get_paths().frontend, html=True, check_dir=False), name="web")
+
+
+class McpRoute:
+    """/mcp and /mcp/<token> (also under /api) go straight to the read-only MCP
+    for cloud assistants (remote_mcp.py), which has its own token instead of
+    the login cookie. Outermost, so the cookie and Origin checks and the
+    /mcp -> /mcp/ redirect never see it; the Host check still holds."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope["path"]
+            if path == "/api" or path.startswith("/api/"):
+                path = path[4:] or "/"
+            if path == "/mcp" or path.startswith("/mcp/"):
+                host = _hostname(dict(scope.get("headers", [])).get(b"host", b"").decode("latin-1"))
+                if not allowed_host(host):
+                    return await PlainTextResponse("unknown host", status_code=403)(scope, receive, send)
+                return await remote_mcp.app(dict(scope, path=path[4:] or "/"), receive, send)
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(McpRoute)

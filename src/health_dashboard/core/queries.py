@@ -565,9 +565,8 @@ def healthspan(db, day=None):
         elif r["metric"] == "pace_of_aging":
             v["pace_of_aging"] = round(r["value"], 2)
         else:
-            v["metrics"].append({k: r[k] for k in ("metric", "value", "unit", "referent", "years",
-                                                   "years_adjusted")} | {"value": round(r["value"], 2)
-                                                                        if isinstance(r["value"], float) else r["value"]})
+            v["metrics"].append(_round({k: r[k] for k in ("metric", "value", "unit", "referent", "years",
+                                                          "years_adjusted")}))
     for v in variants.values():  # the biggest levers first
         v["metrics"].sort(key=lambda m: -(m["years_adjusted"] or 0))
     main = variants.get("all", {})
