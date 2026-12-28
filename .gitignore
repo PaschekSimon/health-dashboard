@@ -46,7 +46,9 @@ personal/
 
 # --- Local only -----------------------------------------------------------------
 *.lnk
-.claude/
+.claude/*
+# shared agent rules (pstack model choices) are committed
+!.claude/rules/
 .vercel/
 # the Vercel build of the web app (vercel.json)
 /public/
