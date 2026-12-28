@@ -43,10 +43,13 @@ def _val(v):
 
 
 class FakeHrana:
-    def __init__(self, path, fail_on=None, port=0, idle=10.0):
+    def __init__(self, path, fail_on=None, port=0, idle=10.0, max_rows=None):
         self.path = path
         self.idle = idle             # seconds a stream may sit unused
         self.fail_on = fail_on       # a substring: statements containing it fail
+        self.max_rows = max_rows     # more rows than this don't fit in a pipeline reply
+        self.cursors = 0             # /v3/cursor requests
+        self.cut = False             # end cursor replies before their step_end
         self.streams = {}
         self.requests = 0
         self.statements = []         # every SQL text executed, in order
@@ -60,8 +63,11 @@ class FakeHrana:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                status, out = server.pipeline(body)
-                data = json.dumps(out).encode()
+                if self.path == "/v3/cursor":
+                    status, data = server.cursor(body)
+                else:
+                    status, out = server.pipeline(body)
+                    data = json.dumps(out).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -112,6 +118,25 @@ class FakeHrana:
             return any(FakeHrana._cond(x, results, errors) for x in c["conds"])
         raise ValueError(t)
 
+    def cursor(self, body):
+        """One SELECT on a stream, as lines of JSON."""
+        with self.lock:
+            self.cursors += 1
+            conn, _ = self.streams.pop(body["baton"]) if body.get("baton") else (
+                sqlite3.connect(self.path, isolation_level=None, check_same_thread=False), 0)
+            baton = f"c{self.cursors}"
+            self.streams[baton] = (conn, time.monotonic())
+            lines = [{"baton": baton, "base_url": None}]
+            try:
+                r = self._exec(conn, body["batch"]["steps"][0]["stmt"])
+                lines.append({"type": "step_begin", "step": 0, "cols": r["cols"]})
+                lines += [{"type": "row", "row": row} for row in r["rows"]]
+                if not self.cut:
+                    lines.append({"type": "step_end", "affected_row_count": 0, "last_insert_rowid": None})
+            except sqlite3.Error as e:
+                lines.append({"type": "step_error", "step": 0, "error": {"message": str(e)}})
+            return 200, "".join(json.dumps(x) + "\n" for x in lines).encode()
+
     def pipeline(self, body):
         with self.lock:
             self.requests += 1
@@ -135,6 +160,10 @@ class FakeHrana:
                 elif req["type"] == "execute":
                     try:
                         r = self._exec(conn, req["stmt"])
+                        if self.max_rows is not None and len(r["rows"]) > self.max_rows:
+                            results.append({"type": "error", "error": {"message": "Response is too large",
+                                                                       "code": "RESPONSE_TOO_LARGE"}})
+                            continue
                         results.append({"type": "ok", "response": {"type": "execute", "result": r}})
                     except sqlite3.Error as e:
                         results.append({"type": "error", "error": {"message": str(e)}})

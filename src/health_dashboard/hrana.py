@@ -153,7 +153,7 @@ class Client:
             self._conn.close()
         self._conn = None
 
-    def _post(self, body, base=None):
+    def _post(self, body, base=None, path="/v2/pipeline", parse=json.loads):
         data = json.dumps(body).encode()
         headers = {"Content-Type": "application/json"}
         if self.token:
@@ -163,7 +163,7 @@ class Client:
             conn, prefix = self._connection(base or self.base)
             reused = conn.sock is not None
             try:
-                conn.request("POST", prefix + "/v2/pipeline", body=data, headers=headers)
+                conn.request("POST", prefix + path, body=data, headers=headers)
                 r = conn.getresponse()
                 payload = r.read()
             except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError) as e:
@@ -180,7 +180,7 @@ class Client:
                 if r.will_close:
                     self._close()
                 raise _http_error(r.status, payload)
-            out = json.loads(payload)
+            out = parse(payload)
             _count(out.get("results") or ())
             return out
 
@@ -203,6 +203,25 @@ def _count(results):
             if x:
                 usage["rows_read"] += int(x.get("rows_read") or 0)
                 usage["rows_written"] += int(x.get("rows_written") or 0)
+
+
+def _cursor_result(payload):
+    """/v3/cursor's reply: a line with the baton, then one line per entry."""
+    head, *lines = [json.loads(line) for line in payload.splitlines() if line]
+    result, done = {"cols": [], "rows": []}, False
+    for e in lines:
+        kind = e["type"]
+        if kind == "step_begin":
+            result["cols"] = e["cols"]
+        elif kind == "row":
+            result["rows"].append(e["row"])
+        elif kind == "step_end":
+            done = True
+        elif kind in ("step_error", "error"):
+            return {**head, "cursor": {"type": "error", "error": e["error"]}}
+    if not done:   # cut off: never pass part of the rows on as all of them
+        return {**head, "cursor": {"type": "error", "error": {"message": "the server's reply ended early"}}}
+    return {**head, "cursor": {"type": "ok", "response": {"result": result}}}
 
 
 def _error(msg: str, code: str | None = None) -> sqlite3.Error:
@@ -243,6 +262,7 @@ def _result(res) -> sqlite3.Error | dict:
 
 
 _AUTOBEGIN = re.compile(r"\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.I)
+_SELECT = re.compile(r"\s*SELECT\b", re.I)
 _TXN = re.compile(r"\s*(BEGIN|COMMIT|END|ROLLBACK)\b(?!\s+TO\b)", re.I)
 
 
@@ -314,6 +334,9 @@ class RawConnection:
             keep = (self._in_txn or opens) and not closes
             results = self._send(reqs, keep)
             res = _result(results[len(reqs) - 1])   # the statement's (a close may follow)
+            if isinstance(res, sqlite3.Error) and _SELECT.match(sql) \
+                    and (results[len(reqs) - 1]["error"].get("code") == "RESPONSE_TOO_LARGE"):
+                res = self._stream(stmt)
             if begin:
                 b = _result(results[0])
                 if isinstance(b, sqlite3.Error):
@@ -330,6 +353,21 @@ class RawConnection:
             if closes:
                 self._in_txn = False
             return RawCursor(res["result"])
+
+    def _stream(self, stmt):
+        """A SELECT whose rows don't fit in one pipeline reply (the server caps
+        its size): the same statement on /v3/cursor, which has no such cap. Its
+        rows read aren't reported, so `usage` misses them."""
+        body = {"baton": self._baton, "batch": {"steps": [{"stmt": stmt}]}}
+        try:
+            out = self._client._post(body, self._base, "/v3/cursor", _cursor_result)
+        except sqlite3.Error:
+            self._baton, self._in_txn = None, False
+            raise
+        self._baton, self._base = out.get("baton"), out.get("base_url") or self._base
+        if not self._in_txn:
+            self._close_stream()
+        return _result(out["cursor"])
 
     def executescript(self, script):
         with self._lock:
