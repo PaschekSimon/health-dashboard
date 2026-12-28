@@ -345,3 +345,22 @@ def test_real_derived_steps_run_in_process(tmp_path, monkeypatch, capsys):
     again = cloud.run(reason="recompute", wait=0, require_remote=False, out=lines.append)
     assert sum(s["rows_written"] for s in again["steps"]) < 1000
     assert capsys.readouterr().out == ""
+
+
+def test_a_failed_save_to_turso_stops_the_run(cloudenv, monkeypatch):
+    """With local copies (mirror.py) a step's writes go to Turso after it; if
+    that fails the copy is ahead of Turso, so no later step runs on it."""
+    monkeypatch.setattr(cloud, "open_copies", lambda out=print: True)
+    monkeypatch.setattr(cloud.mirror, "close_mirrors", lambda flush=False: {})
+    calls = []
+
+    def flush():
+        calls.append(1)
+        if len(calls) == 2:
+            raise sqlite3.OperationalError("refused")
+    monkeypatch.setattr(cloud.mirror, "flush_mirrors", flush)
+    result, lines = run()
+    assert cloudenv["steps"] == ALL_STEPS[:2]
+    assert result["status"] == "partial"
+    assert [s["status"] for s in result["steps"]] == ["ok", "failed"]
+    assert "saving to Turso failed: OperationalError" in "\n".join(lines)

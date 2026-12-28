@@ -81,6 +81,10 @@ def connect(which: str, readonly: bool = False, *, path: Path | str | None = Non
 
     readonly: refuse writes (and, locally, never create the file: a missing
     file raises sqlite3.OperationalError)."""
+    from . import mirror   # a cloud sync's local copies (mirror.py)
+    m = mirror.active(which)
+    if m is not None:
+        return m.connect(readonly=readonly, timeout=timeout)
     url = remote_url(which)
     if url:
         import libsql
