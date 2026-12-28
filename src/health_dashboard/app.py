@@ -180,7 +180,10 @@ async def same_site_only(request, call_next):
     if mode == "closed":
         return _denied(503, "login is not set up: APP_PASSWORD and SESSION_SECRET are needed")
     if mode == "login" and not auth.valid_session(request.cookies.get(auth.COOKIE)):
-        return _denied(401, "login required")
+        if not auth.read_only(request.headers.get("authorization")):
+            return _denied(401, "login required")
+        if request.method not in SAFE_METHODS or path == "/data" or path.startswith("/data/"):
+            return _denied(403, "the read token can't do this")
     return await call_next(request)
 
 
@@ -202,7 +205,8 @@ class LoginBody(BaseModel):
 def get_session(request: Request):
     """Whether this app needs a login, and whether this browser has one."""
     mode = auth.mode()
-    return {"mode": mode, "logged_in": mode == "open" or auth.valid_session(request.cookies.get(auth.COOKIE))}
+    return {"mode": mode, "logged_in": mode == "open" or auth.valid_session(request.cookies.get(auth.COOKIE))
+            or auth.read_only(request.headers.get("authorization"))}
 
 
 @app.post("/login", response_model=S.Session, responses={401: {}, 429: {}, 503: {}})
