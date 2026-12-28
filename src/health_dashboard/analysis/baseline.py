@@ -278,7 +278,8 @@ def banister_trimp(samples, rest, hr_max, max_gap=10):
 class Ranges:
     """Rows of a (t, ...) table for a set of time windows, fetched in a few
     queries and sliced in memory: on Turso each query is a round trip, and the
-    analyses ask for one window per workout."""
+    analyses ask for one window per workout. `sql` selects one window: its
+    last two parameters are the window's start and end."""
 
     CHUNK = 50   # windows per query
 
@@ -293,8 +294,11 @@ class Ranges:
         self.rows = []
         for i in range(0, len(self.windows), self.CHUNK):
             part = self.windows[i:i + self.CHUNK]
-            where = " OR ".join("t BETWEEN ? AND ?" for _ in part)
-            self.rows += conn.execute(sql.format(where=where), (*args, *(v for w in part for v in w))).fetchall()
+            # UNION ALL of one range each, not OR: a WITHOUT ROWID table can't use
+            # the multi-index OR plan, and Turso then scanned all of hr_samples
+            # (4.5M rows, seconds each, and all of them counted as rows read)
+            query = " UNION ALL ".join(sql for _ in part)
+            self.rows += conn.execute(query, tuple(v for a, b in part for v in (*args, a, b))).fetchall()
         self.rows.sort(key=lambda r: r[0])
         self.ts = [r[0] for r in self.rows]
         self._starts = [a for a, _ in self.windows]
@@ -316,7 +320,7 @@ def workout_hr(ctx):
     if r is None:
         windows = [(w["t_start"], w["t_end"] + AFTER_WORKOUT_S) for w in watch_workouts(ctx)]
         r = ctx.cache["workout_hr"] = Ranges(
-            ctx.health, "SELECT t, bpm FROM hr_samples WHERE source=? AND ({where}) ORDER BY t", (ctx.watch,), windows)
+            ctx.health, "SELECT t, bpm FROM hr_samples WHERE source=? AND t BETWEEN ? AND ?", (ctx.watch,), windows)
     return r
 
 

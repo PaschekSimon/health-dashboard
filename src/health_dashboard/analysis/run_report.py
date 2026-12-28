@@ -80,7 +80,7 @@ def run_distance(ctx, t0, t1):
         windows = [(w["t_start"], w["t_end"]) for w in bl.watch_workouts(ctx) if w["log_type"] == "RUNNING"]
         r = ctx.cache["run_distance"] = bl.Ranges(
             ctx.health, "SELECT t, value/1000.0 FROM takeout_run_samples WHERE metric='pace_distance_mm' "
-            "AND source=? AND ({where}) ORDER BY t", (ctx.watch,), windows)
+            "AND source=? AND t BETWEEN ? AND ?", (ctx.watch,), windows)
     if r.covers(t0, t1):
         return r.get(t0, t1)
     return ctx.health.execute("SELECT t, value/1000.0 FROM takeout_run_samples WHERE metric='pace_distance_mm' "
