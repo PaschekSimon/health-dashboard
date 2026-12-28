@@ -184,6 +184,42 @@ def test_read_only_connections_read_the_copy(one_table):
     conn.close()
 
 
+def test_rows_read_and_written_are_counted(one_table):
+    from health_dashboard import hrana
+    _, remote = one_table
+    with FakeHrana(remote) as s:
+        conn = hrana.RawConnection(s.url)
+        read0, written0 = hrana.usage["rows_read"], hrana.usage["rows_written"]
+        conn.execute("INSERT INTO t VALUES (2, 'b')")
+        conn.commit()
+        assert conn.execute("SELECT * FROM t").fetchall() == [(1, "a"), (2, "b")]
+        conn.close()
+    assert hrana.usage["rows_read"] - read0 == 2
+    assert hrana.usage["rows_written"] - written0 == 1
+
+
+def test_a_read_too_large_for_one_reply_is_streamed(one_table):
+    from health_dashboard import hrana
+    _, remote = one_table
+    rows = [(1, "a"), (2, None), (3, 2.5), (4, "x\ny"), (5, b"\x00\xff")]
+    with FakeHrana(remote, max_rows=3) as s:
+        conn = hrana.RawConnection(s.url)
+        for r in rows[1:]:
+            conn.execute("INSERT INTO t VALUES (?, ?)", r)
+        cur = conn.execute("SELECT * FROM t WHERE k > ?", (0,))   # inside the open transaction
+        assert cur.fetchall() == rows and [d[0] for d in cur.description] == ["k", "v"]
+        assert conn.in_transaction
+        conn.commit()
+        assert conn.execute("SELECT * FROM t").fetchall() == rows
+        assert s.cursors == 2 and not s.streams   # no stream left open
+        assert conn.execute("SELECT * FROM t WHERE k < 3").fetchall() == rows[:2] and s.cursors == 2
+        s.cut = True
+        with pytest.raises(sqlite3.OperationalError, match="ended early"):
+            conn.execute("SELECT * FROM t")
+        conn.close()
+    assert dump(remote)["t"] == sorted(rows, key=repr)
+
+
 def test_http_url():
     assert mirror.http_url("libsql://db-me.turso.io") == "https://db-me.turso.io"
     assert mirror.http_url("http://127.0.0.1:8080") == "http://127.0.0.1:8080"

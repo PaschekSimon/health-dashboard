@@ -19,6 +19,7 @@ baseline. Functions that need any of that take the run's Context (ctx).
 prints the nightly table and the HR zones as a quick self-test.
 """
 
+import bisect
 import json
 import math
 import statistics
@@ -120,10 +121,14 @@ def nightly_metrics(ctx):
     for d, v in mcp.execute("SELECT date, total_minutes FROM sleep"):
         put(d, "sleep_min", v)
 
-    for night, s in main_sleep_by_night(ctx).items():
-        vals = [r for (r,) in health.execute(
-            "SELECT rmssd_ms FROM hrv_samples WHERE source=? AND t BETWEEN ? AND ? AND rmssd_ms > 0",
-            (ctx.watch, s["start"], s["end"]))]
+    sleeps = main_sleep_by_night(ctx)
+    # one query for all nights (on Turso every query is a round trip), then each night's slice
+    hrv = health.execute("SELECT t, rmssd_ms FROM hrv_samples WHERE source=? AND t BETWEEN ? AND ? AND rmssd_ms > 0 "
+                         "ORDER BY t", (ctx.watch, min((s["start"] for s in sleeps.values()), default=0),
+                                        max((s["end"] for s in sleeps.values()), default=0))).fetchall()
+    hrv_t = [t for t, _ in hrv]
+    for night, s in sleeps.items():
+        vals = [r for _, r in hrv[bisect.bisect_left(hrv_t, s["start"]):bisect.bisect_right(hrv_t, s["end"])]]
         if len(vals) >= 6:  # at least 30 minutes of HRV windows
             put(night.isoformat(), "ln_rmssd", math.log(statistics.mean(vals)))
 
@@ -195,6 +200,33 @@ def hr_zones(health, day):
     return {z: (lo, hi) for z, lo, hi in rows}
 
 
+def zones_for(ctx, day):
+    """hr_zones(ctx.health, day) from the whole table, read once per Context
+    (run_report and weekly_summary ask for every workout)."""
+    tab = ctx.cache.get("hr_zones")
+    if tab is None:
+        by_date = {}
+        for d, z, lo, hi in ctx.health.execute("SELECT date, zone, min_bpm, max_bpm FROM daily_hr_zones"):
+            by_date.setdefault(d, {})[z] = (lo, hi)
+        tab = ctx.cache["hr_zones"] = (sorted(by_date), by_date)
+    dates, by_date = tab
+    if not dates:
+        return {}
+    i = bisect.bisect_right(dates, day.isoformat()) - 1
+    return dict(by_date[dates[i] if i >= 0 else dates[0]])
+
+
+def rest_hr(ctx, day):
+    """resting_hr_for(ctx.mcp, day) from the whole table, read once per Context."""
+    tab = ctx.cache.get("resting_hr")
+    if tab is None:
+        rows = sorted(ctx.mcp.execute("SELECT date, resting_hr FROM heart_rate WHERE resting_hr IS NOT NULL").fetchall())
+        tab = ctx.cache["resting_hr"] = ([d for d, _ in rows], [v for _, v in rows])
+    dates, values = tab
+    i = bisect.bisect_right(dates, day.isoformat()) - 1
+    return values[i] if i >= 0 else 60
+
+
 def zone_of(bpm, zones):
     """Zone name for one HR value; below MODERATE counts as LIGHT."""
     for z in ("PEAK", "VIGOROUS", "MODERATE"):
@@ -243,7 +275,59 @@ def banister_trimp(samples, rest, hr_max, max_gap=10):
     return total
 
 
+class Ranges:
+    """Rows of a (t, ...) table for a set of time windows, fetched in a few
+    queries and sliced in memory: on Turso each query is a round trip, and the
+    analyses ask for one window per workout. `sql` selects one window: its
+    last two parameters are the window's start and end."""
+
+    CHUNK = 50   # windows per query
+
+    def __init__(self, conn, sql, args, windows):
+        merged = []
+        for a, b in sorted(windows):
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        self.windows = [tuple(w) for w in merged]
+        self.rows = []
+        for i in range(0, len(self.windows), self.CHUNK):
+            part = self.windows[i:i + self.CHUNK]
+            # UNION ALL of one range each, not OR: a WITHOUT ROWID table can't use
+            # the multi-index OR plan, and Turso then scanned all of hr_samples
+            # (4.5M rows, seconds each, and all of them counted as rows read)
+            query = " UNION ALL ".join(sql for _ in part)
+            self.rows += conn.execute(query, tuple(v for a, b in part for v in (*args, a, b))).fetchall()
+        self.rows.sort(key=lambda r: r[0])
+        self.ts = [r[0] for r in self.rows]
+        self._starts = [a for a, _ in self.windows]
+
+    def covers(self, t0, t1):
+        i = bisect.bisect_right(self._starts, t0) - 1
+        return i >= 0 and self.windows[i][1] >= t1
+
+    def get(self, t0, t1):
+        return self.rows[bisect.bisect_left(self.ts, t0):bisect.bisect_right(self.ts, t1)]
+
+
+AFTER_WORKOUT_S = 130   # HR fetched past a workout's end (run_report's HR recovery looks 120 s + 5 s on)
+
+
+def workout_hr(ctx):
+    """Ranges of hr_samples (t, bpm) around every watch workout, once per Context."""
+    r = ctx.cache.get("workout_hr")
+    if r is None:
+        windows = [(w["t_start"], w["t_end"] + AFTER_WORKOUT_S) for w in watch_workouts(ctx)]
+        r = ctx.cache["workout_hr"] = Ranges(
+            ctx.health, "SELECT t, bpm FROM hr_samples WHERE source=? AND t BETWEEN ? AND ?", (ctx.watch,), windows)
+    return r
+
+
 def hr_series(ctx, t_start, t_end):
+    r = workout_hr(ctx)
+    if r.covers(t_start, t_end):
+        return r.get(t_start, t_end)
     return ctx.health.execute("SELECT t, bpm FROM hr_samples WHERE source=? AND t BETWEEN ? AND ? ORDER BY t",
                               (ctx.watch, t_start, t_end)).fetchall()
 
@@ -266,7 +350,7 @@ def watch_workouts(ctx):
 
 
 def workout_trimp(ctx, w, hr_max):
-    return banister_trimp(hr_series(ctx, w["t_start"], w["t_end"]), resting_hr_for(ctx.mcp, w["day"]), hr_max)
+    return banister_trimp(hr_series(ctx, w["t_start"], w["t_end"]), rest_hr(ctx, w["day"]), hr_max)
 
 
 def daily_trimp(ctx, hr_max=None):

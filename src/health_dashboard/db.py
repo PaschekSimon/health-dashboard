@@ -14,7 +14,10 @@ connection for the parts this app uses:
     TURSO_AUTH_TOKEN    a token with access to both
 
 Each URL switches its own database; `path` is then ignored. An http:// URL
-works too, e.g. a local libSQL server (`sqld`, `turso dev`) for tests.
+works too, e.g. a local libSQL server (`sqld`, `turso dev`) for tests. The
+server is reached through hrana.py (one kept-alive HTTP connection, about a
+quarter of the libsql client's time per statement); HEALTH_DB_CLIENT=libsql
+uses the libsql package's client instead.
 
 HEALTH_DB_DRIVER=libsql opens the local files through the libsql client and the
 same wrapper. It exists so the test suite can run every query through the
@@ -47,6 +50,7 @@ HEALTH, CACHE = "health", "cache"
 URL_ENV = {HEALTH: "TURSO_HEALTH_URL", CACHE: "TURSO_CACHE_URL"}
 TOKEN_ENV = "TURSO_AUTH_TOKEN"
 DRIVER_ENV = "HEALTH_DB_DRIVER"
+CLIENT_ENV = "HEALTH_DB_CLIENT"   # "libsql": the libsql package's remote client instead of hrana.py
 
 Connection = sqlite3.Connection  # what callers may annotate with; the wrapper quacks like it
 
@@ -87,11 +91,17 @@ def connect(which: str, readonly: bool = False, *, path: Path | str | None = Non
         return m.connect(readonly=readonly, timeout=timeout)
     url = remote_url(which)
     if url:
-        import libsql
         token = os.environ.get(TOKEN_ENV, "")
+        if os.environ.get(CLIENT_ENV) == "libsql":
+            import libsql
 
-        def open_():
-            return libsql.connect(url, auth_token=token)
+            def open_():
+                return libsql.connect(url, auth_token=token)
+        else:
+            from . import hrana   # ~95 ms a statement from GitHub's runners, libsql's ~355 ms
+
+            def open_():
+                return hrana.RawConnection(url, token)
         return LibsqlConnection(open_(), readonly=readonly, remote=True, reopen=open_)
     p = local_path(which, path)
     if os.environ.get(DRIVER_ENV) == "libsql":
@@ -114,7 +124,7 @@ _LOCAL_ONLY_PRAGMA = re.compile(r"\s*PRAGMA\s+(journal_mode|busy_timeout|synchro
 # INSERT ... VALUES (?, ?, ...) [ON CONFLICT ...] with one row of placeholders
 _INSERT = re.compile(r"(?is)^(\s*(?:INSERT|REPLACE)\b.*?\bVALUES\s*)(\(\s*\?(?:\s*,\s*\?)*\s*\))(\s*(?:ON\s+CONFLICT\b.*)?)$")
 _MAX_VARS = 30000      # SQLite's limit is 32766
-_MAX_ROWS = 500        # rows per statement: keeps each request small
+_MAX_ROWS = 2000       # rows per statement (one round trip each); keeps a request well under 1 MB
 
 
 def _error(e: Exception) -> sqlite3.Error:
@@ -371,7 +381,7 @@ class LibsqlConnection:
             return Cursor(self, rows=[], rowcount=total)
         head, group, tail = m.groups()
         width = len(rows[0]) or 1
-        per = max(1, min(_MAX_ROWS, _MAX_VARS // width))
+        per = max(1, min(_MAX_ROWS, _MAX_VARS // (3 * width)))  # a float becomes 3 values (hrana._exact_float)
         for i in range(0, len(rows), per):
             chunk = rows[i:i + per]
             stmt = head + ", ".join([group] * len(chunk)) + tail
