@@ -28,9 +28,6 @@ copies only live on the runner, like the rows a step reads over the network.
 
 from __future__ import annotations
 
-import base64
-import json
-import math
 import os
 import re
 import shutil
@@ -38,11 +35,10 @@ import sqlite3
 import tempfile
 import threading
 import time
-import http.client
-import urllib.parse
 from pathlib import Path
 
-from . import db
+from . import db, hrana
+from .hrana import _error, _stmt, http_url  # noqa: F401 (used here and by the tests)
 
 _MIRRORS: dict[str, Mirror] = {}
 _FOLDER: list[Path] = []   # the temporary folder of the open mirrors
@@ -54,155 +50,12 @@ _MAX_STEPS = 2000          # statements per HTTP request
 
 # --------------------------------------------------------------- remote ----
 
-def http_url(url: str) -> str:
-    """libsql://host -> https://host (Turso); http(s):// stays."""
-    if url.startswith("libsql://"):
-        return "https://" + url[len("libsql://"):]
-    if url.startswith("wss://"):
-        return "https://" + url[len("wss://"):]
-    if url.startswith("ws://"):
-        return "http://" + url[len("ws://"):]
-    return url
-
-
-def _value(v):
-    """A Hrana value (https://github.com/tursodatabase/libsql/blob/main/docs/HRANA_3_SPEC.md)."""
-    v = db._param(v)
-    if v is None:
-        return {"type": "null"}
-    if isinstance(v, bool):
-        return {"type": "integer", "value": str(int(v))}
-    if isinstance(v, int):
-        return {"type": "integer", "value": str(v)}
-    if isinstance(v, float):
-        return {"type": "float", "value": v}
-    if isinstance(v, str):
-        return {"type": "text", "value": v}
-    if isinstance(v, (bytes, bytearray, memoryview)):
-        return {"type": "blob", "base64": base64.b64encode(bytes(v)).decode().rstrip("=")}
-    raise sqlite3.ProgrammingError(f"unsupported parameter type {type(v).__name__}")
-
-
-# a quoted string/name, a comment, or a ? placeholder
-_PLACEHOLDER = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|/\*.*?\*/|(\?)""", re.S)
-_POW = 62   # 2**62 still fits a 64-bit integer
-
-
-def _exact_float(v: float):
-    """(SQL, args) that make exactly the double v on the server.
-
-    Turso parses the floats of a JSON request to within a unit in the last
-    place, not exactly (seen: 74 of 600 random values came back different), so
-    re-sent rows never matched what the next run computes. Every finite double
-    is M * 2**-k with an integer |M| < 2**53; integers arrive exactly, and
-    dividing by a power of two is exact, so the server computes v itself.
-    None for the rare values out of that range (they go as JSON floats)."""
-    if v != v or v in (float("inf"), float("-inf")):
-        return None
-    m, e = math.frexp(v)
-    big, k = int(m * 2 ** 53), 53 - e
-    if k < 0:
-        k, op = -k, "*"
-    else:
-        op = "/"
-    if k > 2 * _POW or big == 0:
-        return ("?", (v,)) if big == 0 else None
-    a, b = min(k, _POW), max(k - _POW, 0)
-    return f"(CAST(? AS REAL) {op} ? {op} ?)", (big, 2 ** a, 2 ** b)
-
-
-def _stmt(sql, args):
-    out = {"sql": sql, "want_rows": False}
-    if args:
-        args = tuple(db._param(v) for v in args)
-        if any(isinstance(v, float) for v in args):
-            sql, args = _exact_floats(sql, args)
-            out["sql"] = sql
-        out["args"] = [_value(v) for v in args]
-    return out
-
-
-def _exact_floats(sql, args):
-    """Rewrite the ? of each float parameter as _exact_float's expression."""
-    it = iter(range(len(args)))
-    new_args = []
-
-    def sub(m):
-        if m.group(1) is None:
-            return m.group(0)
-        i = next(it, None)
-        if i is None:
-            return "?"
-        v = args[i]
-        if isinstance(v, float) and not isinstance(v, bool):
-            exact = _exact_float(v)
-            if exact is not None:
-                new_args.extend(exact[1])
-                return exact[0]
-        new_args.append(v)
-        return "?"
-
-    out = _PLACEHOLDER.sub(sub, sql)
-    if len(new_args) < len(args):   # fewer ? than values: leave it to the server to complain
-        return sql, args
-    return out, tuple(new_args)
-
-
-class Remote:
+class Remote(hrana.Client):
     """Sends statements to a libSQL server in one transaction (Hrana over HTTP)."""
 
     def __init__(self, url: str, token: str, timeout: float = 120):
-        self.base = http_url(url).rstrip("/")
-        self.token = token
-        self.timeout = timeout
-        self.requests = 0
+        super().__init__(url, token, timeout)
         self.statements = 0
-        self._conn = None
-        self._conn_key = None
-
-    def _connection(self, base):
-        """One kept-alive HTTP connection per server: a new TLS handshake for
-        every request would cost two or three more round trips."""
-        u = urllib.parse.urlsplit(base)
-        key = (u.scheme, u.netloc)
-        if self._conn is None or self._conn_key != key:
-            self._close()
-            cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-            self._conn, self._conn_key = cls(u.netloc, timeout=self.timeout), key
-        return self._conn, u.path.rstrip("/")
-
-    def _close(self):
-        if self._conn is not None:
-            self._conn.close()
-        self._conn = None
-
-    def _post(self, body, base=None):
-        data = json.dumps(body).encode()
-        headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        self.requests += 1
-        for attempt in (1, 2):
-            conn, prefix = self._connection(base or self.base)
-            reused = conn.sock is not None
-            try:
-                conn.request("POST", prefix + "/v2/pipeline", body=data, headers=headers)
-                r = conn.getresponse()
-                payload = r.read()
-            except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError) as e:
-                # the server closed the kept-alive connection before reading
-                # this request: send it again once on a new one
-                self._close()
-                if reused and attempt == 1:
-                    continue
-                raise sqlite3.OperationalError(f"could not reach the database server ({type(e).__name__})") from None
-            except (OSError, http.client.HTTPException) as e:
-                self._close()
-                raise sqlite3.OperationalError(f"could not reach the database server ({type(e).__name__})") from None
-            if r.status != 200:
-                self._close()
-                raise sqlite3.OperationalError(f"the database server answered HTTP {r.status}")
-            return json.loads(payload)
 
     @staticmethod
     def _batch(stmts):
@@ -258,10 +111,6 @@ class Remote:
                                                              {"type": "close"}]}, base)
                 except sqlite3.Error:
                     pass
-
-
-def _error(msg: str) -> sqlite3.Error:
-    return sqlite3.IntegrityError(msg) if "constraint" in msg.lower() else sqlite3.OperationalError(msg)
 
 
 # ------------------------------------------------------------ connection ----
@@ -349,7 +198,7 @@ class MirrorConnection:
             if m:
                 head, group, tail = m.groups()
                 width = len(rows[0]) or 1
-                per = max(1, min(db._MAX_ROWS, db._MAX_VARS // width))
+                per = max(1, min(db._MAX_ROWS, db._MAX_VARS // (3 * width)))  # a float becomes 3 values (hrana._exact_float)
                 for i in range(0, len(rows), per):
                     part = rows[i:i + per]
                     self._pending.append((head + ", ".join([group] * len(part)) + tail,
