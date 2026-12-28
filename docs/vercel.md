@@ -28,6 +28,7 @@ The same code runs on the PC (`health serve`) and on Vercel (Hobby plan):
 | `TURSO_AUTH_TOKEN` | the Turso group token |
 | `APP_PASSWORD` | the app's login password |
 | `SESSION_SECRET`, `CRON_SECRET` | 40+ random characters each |
+| `READ_TOKEN` | optional, 32+ random characters: opens the app read-only (`docs/api.md`, login) |
 | `VAPID_PRIVATE_KEY` | the whole text of `data/push_vapid.pem` |
 | `GH_DISPATCH_TOKEN` | GitHub token that may start the sync workflow |
 | `HEALTH_TZ` | `Europe/Vienna` |

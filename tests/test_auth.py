@@ -19,7 +19,7 @@ VERCEL_HOST = "health-dashboard-git-master-simon.vercel.app"
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     """An empty data folder, no login variables and no Vercel variables."""
-    for k in ("APP_PASSWORD", "SESSION_SECRET", "CRON_SECRET", "HEALTH_REQUIRE_LOGIN", "VERCEL", "VERCEL_ENV",
+    for k in ("APP_PASSWORD", "SESSION_SECRET", "CRON_SECRET", "READ_TOKEN", "HEALTH_REQUIRE_LOGIN", "VERCEL", "VERCEL_ENV",
               "VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL", "HEALTH_ALLOWED_HOSTS"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("HEALTH_DATA_DIR", str(tmp_path))
@@ -142,6 +142,37 @@ def test_cron_routes_need_the_bearer_token_not_the_cookie(login_env):
     assert c.get("/api/cron/sync", headers={"Authorization": f"Bearer {CRON}"}).status_code == 404
     c.post("/login", json={"password": PASSWORD})
     assert c.get("/cron/sync").status_code == 401   # a login cookie is not a cron token
+
+
+def test_the_read_token_only_reads(login_env):
+    token = "r" * 40
+    login_env.setenv("READ_TOKEN", token)
+    c = client()
+    assert c.get("/meta").status_code == 401
+    for wrong in (token, "Bearer " + "x" * 40, "Bearer ", f"Bearer {token} "[:-2]):
+        assert c.get("/meta", headers={"Authorization": wrong}).status_code == 401
+    c.headers["Authorization"] = f"Bearer {token}"
+    assert c.get("/session").json() == {"mode": "login", "logged_in": True}
+    assert c.get("/meta").status_code == 200
+    assert c.get("/data").status_code == c.get("/data/health/push_subscriptions").status_code == 403
+    assert c.get("/cron/keepalive").status_code == 401
+    writes = {(m, r.path) for r in appmod.app.routes for m in getattr(r, "methods", None) or ()
+              if m not in ("GET", "HEAD", "OPTIONS")} - {("POST", "/login"), ("POST", "/logout")}
+    assert ("POST", "/sync") in writes and ("POST", "/annotations") in writes
+    for method, path in writes:
+        assert c.request(method, path, json={}).status_code == 403, path
+
+
+@pytest.mark.parametrize("token", ["", "short", "r" * 31])
+def test_a_missing_or_short_read_token_opens_nothing(login_env, token):
+    login_env.setenv("READ_TOKEN", token)
+    assert client().get("/meta", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_the_read_token_needs_the_login_set_up(env):
+    env.setenv("VERCEL", "1")
+    env.setenv("READ_TOKEN", "r" * 40)
+    assert client().get("/meta", headers={"Authorization": "Bearer " + "r" * 40}).status_code == 503
 
 
 def test_cron_refuses_a_short_secret(env):

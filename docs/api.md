@@ -86,6 +86,9 @@ Read from the environment on every request (`auth.py`):
   are already logged in keep working.
 - `/cron/*` needs `Authorization: Bearer $CRON_SECRET` (16+ characters)
   instead of the cookie.
+- `Authorization: Bearer $READ_TOKEN` (optional, 32+ characters) instead of the
+  cookie opens the GET routes for looking only: anything that changes something
+  (a sync included) and `/data` answer 403. Claude uses it to check the live app.
 - Without a login: `/session`, `/login`, `/logout` and the web app's files.
   The same rules hold for a path behind Vercel's `/api` prefix.
 
