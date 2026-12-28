@@ -436,6 +436,11 @@ METRICS = {
     "google_stress": ("h", "takeout_stress_score", "date", "score"),
     "acwr": ("h", "takeout_daily_cardio_load", "date", "acwr"),
     "oxygen_fraction": ("h", "takeout_daily_breathing_quality", "date", "sufficient_oxygen_fraction"),
+    # Healthspan as computed on each day, from all days so far (variant "all")
+    "healthspan_age": ("h", "(SELECT computed_on date, value FROM score_healthspan "
+                            "WHERE variant = 'all' AND metric = 'healthspan_age')", "date", "value"),
+    "pace_of_aging": ("h", "(SELECT computed_on date, value FROM score_healthspan "
+                           "WHERE variant = 'all' AND metric = 'pace_of_aging')", "date", "value"),
 }
 
 
@@ -529,4 +534,47 @@ def explain_score(db, day, score):
                 "minutes_counted": r["minutes_counted"], "valid_minutes": r["valid_minutes"],
                 "rhr_used": r["rhr_used"], "hrmax_used": r["hrmax_used"], "partial_day": bool(r["partial"]),
                 "workouts": [{**_round(x), "id": short_id(x["log_id"])} for x in wo], "annotations": anns}
-    raise ValueError("score must be recovery, sleep or strain")
+    if score == "healthspan":
+        return healthspan(db, ds)
+    raise ValueError("score must be recovery, sleep, strain or healthspan")
+
+
+HEALTHSPAN_VARIANTS = {
+    "all": "all watch days so far",
+    "excl_illness": "all days, illness periods left out",
+    "last30": "the last 30 days",
+    "last30_excl_illness": "the last 30 days, illness left out",
+}
+
+
+def healthspan(db, day=None):
+    """Healthspan age as computed on `day` (default: the newest), from the data
+    up to the day before: per variant the age, its difference to the actual
+    age, the pace of aging and each metric's value, guideline and years."""
+    ds = _d(day).isoformat() if day else local_now().date().isoformat()
+    on = _one(db.h, "SELECT max(computed_on) d FROM score_healthspan WHERE computed_on <= ?", (ds,))
+    if not on or not on["d"]:
+        return {"date": ds, "score": "healthspan", "error": "no healthspan score on or before this date"}
+    on = on["d"]
+    variants, actual = {}, None
+    for r in _all(db.h, "SELECT * FROM score_healthspan WHERE computed_on = ? ORDER BY variant, metric", (on,)):
+        v = variants.setdefault(r["variant"], {"window": HEALTHSPAN_VARIANTS.get(r["variant"]), "metrics": []})
+        if r["metric"] == "healthspan_age":
+            actual = float(r["referent"]) if r["referent"] else actual
+            v.update(healthspan_age=round(r["value"], 2), years_vs_actual=round(r["years"], 2), days=r["note"])
+        elif r["metric"] == "pace_of_aging":
+            v["pace_of_aging"] = round(r["value"], 2)
+        else:
+            v["metrics"].append({k: r[k] for k in ("metric", "value", "unit", "referent", "years",
+                                                   "years_adjusted")} | {"value": round(r["value"], 2)
+                                                                        if isinstance(r["value"], float) else r["value"]})
+    for v in variants.values():  # the biggest levers first
+        v["metrics"].sort(key=lambda m: -(m["years_adjusted"] or 0))
+    main = variants.get("all", {})
+    return {"date": ds, "computed_on": on, "score": "healthspan", "value": main.get("healthspan_age"),
+            "actual_age": actual, "pace_of_aging": main.get("pace_of_aging"),
+            "formula": "Healthspan age = actual age + sum of years per metric; years = 10 ln(mortality hazard ratio "
+                       "vs the guideline referent), VO2 max + RHR and steps + moderate minutes x 0.7 (overlap). "
+                       "Pace of aging = (0.5 + (age_last30 - age_all)) / 0.5, clamped -1..3 (1 = one year per "
+                       "year, below 1 = slower).",
+            "variants": variants}
