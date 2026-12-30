@@ -4,7 +4,7 @@ Claude Desktop starts the MCP on the PC over stdio (mcp_server.py). A cloud
 assistant can't reach that, so the API also serves the read tools at /mcp
 (on Vercel: https://<app>/api/mcp), as Streamable HTTP:
 
-- Read only: days, trends, runs, scores, annotations and the sync status. No
+- Read only: days, whether the user is asleep, trends, runs, scores, annotations and the sync status. No
   tool adds or deletes annotations or starts a sync on request (a question
   still starts one in the background when the data is over 3 h old, as the
   app does when it opens).
@@ -31,12 +31,13 @@ except ImportError:  # mcp 1.x
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
 MIN_TOKEN = 32
-READ_TOOLS = (local.get_day, local.get_trend, local.list_runs, local.get_run, local.list_annotations,
+READ_TOOLS = (local.get_day, local.get_sleep_state, local.get_trend, local.list_runs, local.get_run, local.list_annotations,
               local.explain_score, local.get_healthspan, local.get_sync_status)
 
 server = FastMCP("health-app", instructions=(
     "Simon's own health data from his Pixel Watch 3 (Google Health), with WHOOP-style scores: Recovery %, "
-    "Sleep Performance, Strain and Healthspan age. Nights are named by the wake-up date. Read only."))
+    "Sleep Performance, Strain and Healthspan age. Nights are named by the wake-up date. Read only. "
+    + local.SLEEP_HINT))
 for fn in READ_TOOLS:
     server.add_tool(fn)
 

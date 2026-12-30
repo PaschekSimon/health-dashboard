@@ -233,7 +233,7 @@ your scores and record context. Add it to Claude Desktop's
 
 On Linux the command is `/path/to/repo/.venv/bin/health` with `"args": ["mcp"]`.
 
-Tools: `get_day`, `get_trend`, `list_runs`, `get_run`, `list_annotations`,
+Tools: `get_day`, `get_sleep_state`, `get_trend`, `list_runs`, `get_run`, `list_annotations`,
 `add_annotation` (confirmed only when the user stated the fact), `delete_annotation`,
 `explain_score` (recovery, sleep, strain, healthspan), `get_healthspan`,
 `sync_now`, `get_sync_status`. The scores themselves are computed by the sync
@@ -242,12 +242,25 @@ and `pace_of_aging` (one value per day the score was computed).
 
 `get_day`, `get_trend`, `list_runs`, `get_run`, `explain_score` and `get_healthspan` start a sync
 job (`reason=open`, origin `mcp`) in the background when the last successful
-one finished over 3 hours ago, so Claude's next answer has fresh data.
+one finished over 3 hours ago, so Claude's next answer has fresh data. If that
+sync came mid-sleep, 30 minutes are enough.
+
+### Asleep at the last sync
+
+A sync at 05:00 brings half a night. `core/sleep_state.py` tells that from a
+short night: at the newest heart rate sample it looks for steps, a raised heart
+rate or hours of data after the recorded sleep. `/status` and `/dashboard`
+(today and yesterday), and so `get_sync_status` and `get_day`, carry the answer
+as `sleep_state`: `state` (asleep/awake/unknown) at `as_of`, `night_complete`, and a `note` in words.
+`sleep.complete`, `incomplete_nights` in `get_trend` and `sleep_state` in
+`explain_score` mark the numbers that cover only part of a night. The app shows
+"Still asleep", and the check-in card and the morning push wait for the full
+night.
 
 ### Over HTTPS, for cloud assistants (Meta Muse)
 
 The API also serves the read tools at `/api/mcp` as Streamable HTTP
-(stateless, JSON answers): `get_day`, `get_trend`, `list_runs`, `get_run`,
+(stateless, JSON answers): `get_day`, `get_sleep_state`, `get_trend`, `list_runs`, `get_run`,
 `list_annotations`, `explain_score`, `get_healthspan`, `get_sync_status`. Nothing
 there writes annotations or starts a sync on request.
 
