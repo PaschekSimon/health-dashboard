@@ -103,7 +103,7 @@ function Sleep({ fr, to, sl, gs }: { fr: string; to: string; sl: SleepResponse; 
             return (
               <tr key={r.night} className="click" data-d={r.night} onClick={() => show(r.night)}
                 onPointerEnter={() => { get(`/explain/sleep?date=${r.night}`).catch(() => {}); }}>
-                <td>{fDay(r.night)}</td><td className="num"><b>{pct(p?.sleep_performance)}</b></td><td>{fClock(g?.start_time)}</td><td>{fClock(g?.end_time)}</td>
+                <td>{fDay(r.night)}{r.complete === false ? <span className="note"> · <Hint k="asleep">so far</Hint></span> : null}</td><td className="num"><b>{pct(p?.sleep_performance)}</b></td><td>{fClock(g?.start_time)}</td><td>{fClock(g?.end_time)}</td>
                 <td className="num">{fHM(asleepOf(r))}</td>
                 <td className="num" title={p?.need_min != null ? `your baseline ${fHM(p.need_baseline_min)} + after strain ${fHM(p.need_strain_min)} + sleep debt ${fHM(p.need_debt_min)} − naps ${fHM(p.nap_prev_day_min)}` : ""}>{fHM(p?.need_min)}</td>
                 <td className="num">{fHM(g?.deep_minutes)}</td><td className="num">{fHM(g?.rem_minutes)}</td><td className="num">{fHM(g?.light_minutes)}</td><td className="num">{fHM(g?.wake_minutes)}</td>
@@ -149,7 +149,7 @@ function Night({ d, sl, e }: { d: string; sl: SleepResponse; e: Ex }) {
   return (
     <>
       <div className="head"><a href="#/sleep" className="note">‹ Sleep</a></div>
-      <div className="head"><h1>{fDay(d)}</h1><span className="sub">{g.start_time ? `${fClock(g.start_time)}–${fClock(g.end_time)}` : ""}</span>
+      <div className="head"><h1>{fDay(d)}</h1><span className="sub">{g.start_time ? `${fClock(g.start_time)}–${fClock(g.end_time)}` : ""}{r?.complete === false ? <> · <Hint k="asleep">still asleep, so far</Hint></> : null}</span>
         <div className="datenav">
           <button className="btn small" id="prev" aria-label="Previous night" disabled={!prev} onClick={() => go(prev)}>‹</button>
           <button className="btn small" id="next" aria-label="Next night" disabled={!next} onClick={() => go(next)}>›</button>

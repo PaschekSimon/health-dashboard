@@ -27,16 +27,21 @@ except ImportError:  # mcp 1.x
 
 from .config import get_paths
 from .core import annotations as ann
-from .core import jobs, queries
+from .core import jobs, queries, sleep_state
 
-mcp = FastMCP("health-app")
+SLEEP_HINT = ("Syncs often run while the user is still asleep. Before judging last night (sleep time, Sleep Performance, "
+              "Recovery), check sleep_state in get_day or call get_sleep_state: with night_complete false the numbers "
+              "cover only part of the night, so say the user was still asleep at the last sync, not that they slept "
+              "too little.")
+mcp = FastMCP("health-app", instructions="The user's own health data. Nights are named by the wake-up date. " + SLEEP_HINT)
 log = logging.getLogger("health-app")
 AUTO_SYNC_AFTER = timedelta(hours=3)
+MID_SLEEP_SYNC_AFTER = timedelta(minutes=30)  # while last night isn't finished in the data
 
 
 def _sync_if_stale():
     """Start a sync job (it runs detached) if none succeeded in AUTO_SYNC_AFTER
-    and none is running. Never fails the question it was called for."""
+    (MID_SLEEP_SYNC_AFTER if the last one came mid-sleep) and none is running. Never fails the question it was called for."""
     try:
         paths = get_paths()
         conn = jobs.connect(paths)
@@ -44,9 +49,14 @@ def _sync_if_stale():
             last = jobs.last_successful_sync(conn)
         finally:
             conn.close()
-        if (last is None or jobs.now() - last > AUTO_SYNC_AFTER) and not jobs.lock_held(paths):
+        limit = AUTO_SYNC_AFTER
+        if last is not None and MID_SLEEP_SYNC_AFTER < jobs.now() - last <= AUTO_SYNC_AFTER:
+            with queries.Db() as db:
+                if sleep_state.current(db)["incomplete_nights"]:
+                    limit = MID_SLEEP_SYNC_AFTER
+        if (last is None or jobs.now() - last > limit) and not jobs.lock_held(paths):
             run = jobs.start_sync("open", origin="mcp")
-            log.info("data older than %s: started sync run %s", AUTO_SYNC_AFTER, run.get("id"))
+            log.info("data older than %s: started sync run %s", limit, run.get("id"))
     except Exception:
         log.exception("could not start the background sync")
 
@@ -61,13 +71,27 @@ def get_day(date: str) -> dict:
     night's sleep (night keyed by wake date) with Sleep Performance, Strain and
     a strain target, steps, this week's running (km, minutes, TRIMP and
     easy_pct: share of run time at or below the top of Z2), the daily-check warning
-    (AMBER/RED) and the annotations (illness, alcohol, ...) touching that day."""
+    (AMBER/RED) and the annotations (illness, alcohol, ...) touching that day.
+    Check sleep_state first (today and yesterday): if sleep.complete is false
+    the data was synced while the user was still asleep, so sleep and Recovery
+    cover only part of the night. Don't call that a short night."""
     _sync_if_stale()
     with queries.Db() as db:
         try:
             return queries.dashboard(db, date)
         except ValueError as e:  # bad date: tell the model why
             return {"error": str(e)}
+
+
+@mcp.tool()
+def get_sleep_state() -> dict:
+    """Is the user asleep right now, and is last night finished in the data?
+    `state` (asleep/awake/unknown) holds at `as_of`, the newest watch data,
+    which is data_age_min minutes old. night_complete false means the numbers
+    of `night` cover only part of it (synced mid-sleep): don't judge them yet."""
+    _sync_if_stale()
+    with queries.Db() as db:
+        return sleep_state.current(db)
 
 
 @mcp.tool()
@@ -78,7 +102,9 @@ def get_trend(metric: str, date_from: str, date_to: str) -> dict:
     sleep_performance, asleep_min, sleep_min (night only), nap_min (minutes napped
     per day), strain, steps, google_hrv_rmssd,
     nrem_hr, breathing, skin_temp, spo2, vo2max, weight, trimp, google_readiness,
-    healthspan_age, pace_of_aging (one value per day the score was computed)."""
+    healthspan_age, pace_of_aging (one value per day the score was computed).
+    Dates in incomplete_nights were synced mid-sleep: leave them out of
+    conclusions."""
     _sync_if_stale()
     with queries.Db() as db:
         try:
@@ -227,7 +253,7 @@ def sync_now(wait_seconds: int = 40) -> dict:
 @mcp.tool()
 def get_sync_status(run_id: int | None = None) -> dict:
     """Status of a sync run (from sync_now), or without run_id: last sync,
-    newest data per type and whether a sync is running."""
+    whether the user is asleep (sleep_state), newest data per type and whether a sync is running."""
     if run_id is None:
         with queries.Db() as db:
             return queries.status(db)

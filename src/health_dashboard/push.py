@@ -166,11 +166,12 @@ def message(card):
 
 
 def _night_synced(day):
-    """True once the daily cache has the main sleep that ended this morning."""
-    from .core import queries
+    """True once the daily cache has the main sleep that ended this morning,
+    all of it: a sync while still asleep brings only the first part."""
+    from .core import queries, sleep_state
     with queries.Db() as db:
         row = queries._one(db.m, "SELECT 1 FROM sleep WHERE date = ?", (day.isoformat(),))
-    return row is not None
+        return row is not None and not sleep_state.is_incomplete(sleep_state.for_day(db, day), day.isoformat())
 
 
 def _sync_and_wait(paths):

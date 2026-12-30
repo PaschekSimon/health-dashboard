@@ -105,8 +105,24 @@ class NewestData(Model):
     mcp_cache: dict[str, str | None]
 
 
+class SleepState(Model):
+    """Whether the user is asleep, judged at the newest watch data (core/sleep_state.py)."""
+    state: Literal["asleep", "awake", "unknown"] = Field(description="at `as_of`, not necessarily now")
+    as_of: str | None = Field(None, description="time of the newest heart rate sample, local")
+    data_age_min: int | None = Field(None, description="how old that sample is")
+    confidence: Literal["high", "low"] | None = Field(
+        None, description="low: guessed from heart rate and steps, no sleep recorded yet")
+    asleep_since: str | None = None
+    night: str | None = Field(None, description="the night (wake date) this is about")
+    night_complete: bool | None = Field(None, description="false: that night's numbers cover only part of it")
+    incomplete_nights: list[str] = Field(default_factory=list)
+    reason: str
+    note: str | None = Field(None, description="what to keep in mind when a night is not complete")
+
+
 class Status(Model):
     now: str
+    sleep_state: SleepState
     sync_running: bool
     last_successful_sync: str | None = None
     last_intraday_sync: str | None = None
@@ -198,6 +214,7 @@ class Nap(Model):
 
 class SleepNight(WithAnnotationIds):
     night: str = Field(description="wake date")
+    complete: bool = Field(True, description="false: synced mid-sleep, the numbers cover part of the night")
     google: SleepSummary | None = None
     performance: SleepPerformance | None = None
 
@@ -387,6 +404,7 @@ class StrainTarget(Model):
 
 class DashboardSleep(Model):
     night: str
+    complete: bool | None = Field(None, description="false: synced mid-sleep, the numbers cover part of the night")
     google: SleepSummary | None = None
     performance: SleepPerformance | None = None
     naps: list[Nap] = Field(default_factory=list, description="naps taken on this day")
@@ -476,6 +494,7 @@ class PushTest(Model):
 
 class Dashboard(Model):
     date: str
+    sleep_state: SleepState | None = Field(None, description="only for today and yesterday")
     recovery: RecoveryScore | None = None
     sleep: DashboardSleep
     strain: DashboardStrain
@@ -507,6 +526,8 @@ class Trend(Model):
     metric: str
     from_: str = Field(alias="from")
     to: str
+    incomplete_nights: list[str] = Field(default_factory=list, description="points that cover only part of a night")
+    note: str | None = None
     points: list[TrendPoint]
     summary: TrendSummary | None = None
     annotations: list[Annotation]
@@ -522,6 +543,7 @@ class RecoveryComponent(Model):
 
 class RecoveryExplanation(Model):
     date: str
+    sleep_state: SleepState | None = Field(None, description="set while the night is not complete")
     score: Literal["recovery"]
     error: str | None = Field(None, description="set (and the rest null) when there is no score for the date")
     value: float | None = None
@@ -555,6 +577,7 @@ class SleepNeed(Model):
 
 class SleepExplanation(Model):
     date: str
+    sleep_state: SleepState | None = Field(None, description="set while the night is not complete")
     score: Literal["sleep"]
     error: str | None = None
     value: float | None = None

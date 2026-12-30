@@ -24,6 +24,11 @@ function Dashboard({ d, dash }: { d: string; dash: DashboardResponse }) {
   const rw = dash.running_week;
   const dc = dash.daily_check;
   const isToday = d === today();
+  // synced mid-sleep: this night's numbers cover only the sleep so far
+  const ss = dash.sleep_state, partial = dash.sleep.complete === false;
+  const soFar = partial && ss ? (
+    <div className="note"><Hint k="asleep">{ss.state === "asleep" ? `Still asleep at ${fClock(ss.as_of)}` : "Night not finished"}</Hint> · numbers so far</div>
+  ) : null;
   const go = (x: string) => { location.hash = `#/dashboard/${x}`; };
 
   const off = dc ? Object.entries(dc.z).filter(([, v]) => v > 1.5).map(([k]) => ZN[k] || k) : [];
@@ -45,7 +50,7 @@ function Dashboard({ d, dash }: { d: string; dash: DashboardResponse }) {
           <Kv k={<Hint k="breathing">Breathing</Hint>}>{n1(rec.breathing) + " /min"}</Kv>
         </div>
       </div>
-      {rec.provisional ? <div className="note">Provisional: baseline still short</div> : null}
+      {soFar ?? (rec.provisional ? <div className="note">Provisional: baseline still short</div> : null)}
     </a>
   ) : (
     <div className="card score hero">
@@ -58,7 +63,7 @@ function Dashboard({ d, dash }: { d: string; dash: DashboardResponse }) {
   const naps = dash.sleep.naps ?? [];
   const sleepCard = (sp || sg) ? (
     <a className="card score" href="#/sleep">
-      <div className="label">Last night · <Hint k="sleep_perf">Sleep Performance</Hint></div>
+      <div className="label">{partial ? "This night" : "Last night"} · <Hint k="sleep_perf">Sleep Performance</Hint></div>
       <div className="top">
         <Ring value={sp?.sleep_performance} max={100} cls="data">
           <div className="big">{sp?.sleep_performance != null ? <>{Math.round(sp.sleep_performance)}<small>%</small></> : "–"}</div>
@@ -66,15 +71,16 @@ function Dashboard({ d, dash }: { d: string; dash: DashboardResponse }) {
         <div className="side-kv">
           <Kv k="Asleep">{fHM(asleep)}</Kv>
           <Kv k={<Hint k="need">Need</Hint>}>{fHM(sp?.need_min)}</Kv>
-          <Kv k="Bed / wake">{sg ? `${fClock(sg.start_time)} – ${fClock(sg.end_time)}` : "–"}</Kv>
+          <Kv k={partial ? "Bed / so far" : "Bed / wake"}>{sg ? `${fClock(sg.start_time)} – ${fClock(sg.end_time)}` : "–"}</Kv>
           {naps.map(n => <Kv key={n.start_time} k={<Hint k="naps">Nap</Hint>}>{`${fClock(n.start_time)} – ${fClock(n.end_time)}`}</Kv>)}
         </div>
       </div>
+      {soFar}
     </a>
   ) : (
     <div className="card score">
       <div className="label">Last night</div>
-      <div className="top"><Ring value={null} max={100}><div className="big">–</div></Ring><div className="side-kv note">No sleep recorded.</div></div>
+      <div className="top"><Ring value={null} max={100}><div className="big">–</div></Ring><div className="side-kv note">{partial && ss ? `Asleep since about ${fClock(ss.asleep_since)}.` : "No sleep recorded."}</div></div>
     </div>
   );
 
