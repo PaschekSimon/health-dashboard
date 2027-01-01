@@ -85,7 +85,7 @@ function Sleep({ fr, to, sl, gs, e }: { fr: string; to: string; sl: SleepRespons
   return (
     <>
       <div className="head"><h1>Sleep</h1></div>
-      {last ? <NightField title={last.night === today() ? "Last night" : fDay(last.night)} night={last} explain={e} href={`#/sleep/${last.night}`} /> : null}
+      {last ? <NightField title={last.night !== today() ? fDay(last.night) : last.complete === false ? "This night" : "Last night"} night={last} explain={e} href={`#/sleep/${last.night}`} /> : null}
       <section><div className="head"><h2>Over time</h2><RangeSeg /></div>
         <ChartBox id="c-dur" title={<>Asleep and <Hint k="need">needed</Hint></>} now={last ? fHM(asleepOf(last)) : ""} sub="Bars: asleep. Dashed line: need." cfg={cfg.dur} />
         <div className="grid g2" style={{ marginTop: "var(--gap)" }}>
@@ -104,7 +104,7 @@ function Sleep({ fr, to, sl, gs, e }: { fr: string; to: string; sl: SleepRespons
             return (
               <tr key={r.night} className="click" data-d={r.night} onClick={() => show(r.night)}
                 onPointerEnter={() => { get(`/explain/sleep?date=${r.night}`).catch(() => {}); }}>
-                <td>{fDay(r.night)}</td><td className="num"><b>{pct(p?.sleep_performance)}</b></td><td>{fClock(g?.start_time)}</td><td>{fClock(g?.end_time)}</td>
+                <td>{fDay(r.night)}{r.complete === false ? <span className="note"> · <Hint k="asleep">so far</Hint></span> : null}</td><td className="num"><b>{pct(p?.sleep_performance)}</b></td><td>{fClock(g?.start_time)}</td><td>{fClock(g?.end_time)}</td>
                 <td className="num">{fHM(asleepOf(r))}</td>
                 <td className="num" title={p?.need_min != null ? `your baseline ${fHM(p.need_baseline_min)} + after strain ${fHM(p.need_strain_min)} + sleep debt ${fHM(p.need_debt_min)} − naps ${fHM(p.nap_prev_day_min)}` : ""}>{fHM(p?.need_min)}</td>
                 <td className="num">{fHM(g?.deep_minutes)}</td><td className="num">{fHM(g?.rem_minutes)}</td><td className="num">{fHM(g?.light_minutes)}</td><td className="num">{fHM(g?.wake_minutes)}</td>

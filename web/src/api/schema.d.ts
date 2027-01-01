@@ -912,6 +912,8 @@ export interface components {
         Dashboard: {
             /** Date */
             date: string;
+            /** @description only for today and yesterday */
+            sleep_state: components["schemas"]["SleepState"] | null;
             recovery: components["schemas"]["RecoveryScore"] | null;
             sleep: components["schemas"]["DashboardSleep"];
             strain: components["schemas"]["DashboardStrain"];
@@ -929,6 +931,11 @@ export interface components {
         DashboardSleep: {
             /** Night */
             night: string;
+            /**
+             * Complete
+             * @description false: synced mid-sleep, the numbers cover part of the night
+             */
+            complete: boolean | null;
             google: components["schemas"]["SleepSummary"] | null;
             performance: components["schemas"]["SleepPerformance"] | null;
             /**
@@ -1422,6 +1429,8 @@ export interface components {
         RecoveryExplanation: {
             /** Date */
             date: string;
+            /** @description set while the night is not complete */
+            sleep_state: components["schemas"]["SleepState"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1691,6 +1700,8 @@ export interface components {
         SleepExplanation: {
             /** Date */
             date: string;
+            /** @description set while the night is not complete */
+            sleep_state: components["schemas"]["SleepState"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1735,6 +1746,12 @@ export interface components {
              * @description wake date
              */
             night: string;
+            /**
+             * Complete
+             * @description false: synced mid-sleep, the numbers cover part of the night
+             * @default true
+             */
+            complete: boolean;
             google: components["schemas"]["SleepSummary"] | null;
             performance: components["schemas"]["SleepPerformance"] | null;
         };
@@ -1784,6 +1801,54 @@ export interface components {
             annotations: components["schemas"]["Annotation"][];
         };
         /**
+         * SleepState
+         * @description Whether the user is asleep, judged at the newest watch data (core/sleep_state.py).
+         */
+        SleepState: {
+            /**
+             * State
+             * @description at `as_of`, not necessarily now
+             * @enum {string}
+             */
+            state: "asleep" | "awake" | "unknown";
+            /**
+             * As Of
+             * @description time of the newest heart rate sample, local
+             */
+            as_of: string | null;
+            /**
+             * Data Age Min
+             * @description how old that sample is
+             */
+            data_age_min: number | null;
+            /**
+             * Confidence
+             * @description low: guessed from heart rate and steps, no sleep recorded yet
+             */
+            confidence: ("high" | "low") | null;
+            /** Asleep Since */
+            asleep_since: string | null;
+            /**
+             * Night
+             * @description the night (wake date) this is about
+             */
+            night: string | null;
+            /**
+             * Night Complete
+             * @description false: that night's numbers cover only part of it
+             */
+            night_complete: boolean | null;
+            /** Incomplete Nights */
+            incomplete_nights: string[];
+            /** Reason */
+            reason: string;
+            /**
+             * Note
+             * @description what to keep in mind when a night is not complete
+             */
+            note: string | null;
+        };
+        /**
          * SleepSummary
          * @description Google's sleep summary for a night (MCP cache `sleep`): the main sleep, naps left out.
          */
@@ -1825,6 +1890,7 @@ export interface components {
         Status: {
             /** Now */
             now: string;
+            sleep_state: components["schemas"]["SleepState"];
             /** Sync Running */
             sync_running: boolean;
             /** Last Successful Sync */
@@ -2130,6 +2196,13 @@ export interface components {
             from: string;
             /** To */
             to: string;
+            /**
+             * Incomplete Nights
+             * @description points that cover only part of a night
+             */
+            incomplete_nights: string[];
+            /** Note */
+            note: string | null;
             /** Points */
             points: components["schemas"]["TrendPoint"][];
             summary: components["schemas"]["TrendSummary"] | null;

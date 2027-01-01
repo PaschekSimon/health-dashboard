@@ -100,3 +100,81 @@ def test_today_is_the_app_clocks_day(api_data, monkeypatch):
         plain = client.get("/dashboard").json()
         dated = client.get(f"/dashboard?date={api_data.today}").json()
     assert plain == dated
+
+
+def test_healthspan_for_the_mcp(api_data, monkeypatch):
+    """get_healthspan / explain_score healthspan and the healthspan trend."""
+    from health_dashboard import mcp_server
+    from health_dashboard.core import queries
+    day = api_data.today.isoformat()
+    with queries.Db() as db:
+        hs = queries.healthspan(db, day)
+        assert queries.explain_score(db, day, "healthspan") == hs
+        trend = queries.trend(db, "healthspan_age", api_data.start.isoformat(), day)
+        before = queries.healthspan(db, api_data.start.isoformat())
+    assert hs["computed_on"] <= day and hs["value"] is not None and hs["actual_age"]
+    assert set(hs["variants"]) == set(queries.HEALTHSPAN_VARIANTS)
+    m = hs["variants"]["all"]["metrics"]
+    assert {"vo2max", "rhr", "steps"} <= {x["metric"] for x in m}
+    assert [x["years_adjusted"] or 0 for x in m] == sorted((x["years_adjusted"] or 0 for x in m), reverse=True)
+    assert trend["points"][-1]["value"] == pytest.approx(hs["value"], abs=0.01)
+    assert "error" in before
+    monkeypatch.setattr(mcp_server, "_sync_if_stale", lambda: None)
+    assert mcp_server.get_healthspan(day) == hs
+    assert "error" in mcp_server.get_healthspan("not a date")
+
+
+MCP_TOKEN = "t" * 40
+MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+
+
+def _rpc(client, url, method, params=None, headers=None):
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    return client.post(url, json=body, headers={**MCP_HEADERS, **(headers or {})})
+
+
+def _mcp_init(client, url, headers=None):
+    return _rpc(client, url, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "test", "version": "1"}}, headers)
+
+
+def test_remote_mcp_needs_its_token(api_data, monkeypatch):
+    with TestClient(cam.appmod.app) as client:
+        monkeypatch.delenv("MCP_TOKEN", raising=False)
+        assert _mcp_init(client, "/api/mcp").status_code == 404           # off without a token
+        monkeypatch.setenv("MCP_TOKEN", "short")
+        assert _mcp_init(client, "/api/mcp", {"Authorization": "Bearer short"}).status_code == 404
+        monkeypatch.setenv("MCP_TOKEN", MCP_TOKEN)
+        assert _mcp_init(client, "/api/mcp").status_code == 401
+        assert _mcp_init(client, "/api/mcp", {"Authorization": "Bearer " + "x" * 40}).status_code == 401
+        assert _mcp_init(client, "/api/mcp/" + "x" * 40).status_code == 401
+        assert _mcp_init(client, "/api/mcp", {"Host": "evil.example.com",
+                                              "Authorization": f"Bearer {MCP_TOKEN}"}).status_code == 403
+        # the MCP token doesn't open the rest of the API when a login is set up
+        monkeypatch.setenv("APP_PASSWORD", "pw")
+        monkeypatch.setenv("SESSION_SECRET", "s" * 20)
+        assert client.get("/api/status", headers={"Authorization": f"Bearer {MCP_TOKEN}"}).status_code == 401
+        r = _mcp_init(client, "/api/mcp", {"Authorization": f"Bearer {MCP_TOKEN}", "Origin": "https://muse.ai"})
+        assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("how", ["header", "path"])
+def test_remote_mcp_serves_read_tools(api_data, monkeypatch, how):
+    from health_dashboard import mcp_server
+    monkeypatch.setenv("MCP_TOKEN", MCP_TOKEN)
+    monkeypatch.setattr(mcp_server, "_sync_if_stale", lambda: None)
+    url, headers = (("/api/mcp", {"Authorization": f"Bearer {MCP_TOKEN}"}) if how == "header"
+                    else (f"/api/mcp/{MCP_TOKEN}", {}))
+    with TestClient(cam.appmod.app) as client:
+        r = _mcp_init(client, url, headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["result"]["serverInfo"]["name"] == "health-app"
+        tools = {t["name"] for t in _rpc(client, url, "tools/list", None, headers).json()["result"]["tools"]}
+        assert {"get_day", "get_trend", "explain_score", "get_healthspan"} <= tools
+        assert not tools & {"add_annotation", "delete_annotation", "sync_now"}
+        r = _rpc(client, url, "tools/call", {"name": "get_healthspan",
+                                             "arguments": {"date": api_data.today.isoformat()}}, headers)
+        res = r.json()["result"]
+        assert not res.get("isError"), res
+        import json
+        assert json.loads(res["content"][0]["text"])["score"] == "healthspan"

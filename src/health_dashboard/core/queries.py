@@ -16,7 +16,7 @@ from ..config import get_paths, local_now
 from ..naps import is_nap, local_start
 from ..settings import load_settings
 from . import annotations as ann
-from . import checkin, jobs, zones
+from . import checkin, jobs, sleep_state, zones
 
 # Strain target by Recovery band. Direction from HRV-guided training studies
 # (Kiviniemi 2007, Vesterinen 2016, Javaloyes 2019: hard when recovered, low
@@ -177,6 +177,7 @@ def status(db):
     intraday = jobs.last_intraday_sync(db.paths)
     return {
         "now": jobs.now().isoformat(timespec="seconds"),
+        "sleep_state": sleep_state.current(db),
         "sync_running": running,
         "last_successful_sync": last.isoformat(timespec="seconds") if last else None,
         "last_intraday_sync": intraday.isoformat(timespec="seconds") if intraday else None,
@@ -264,9 +265,10 @@ def sleep(db, date_from=None, date_to=None):
     perf = {r["date"]: r for r in _all(db.h, "SELECT * FROM score_sleep_daily WHERE date BETWEEN ? AND ?",
                                        (fr, to))}
     anns, by = _annotations_by_date(db, fr, to)
+    state = sleep_state.for_day(db, _d(to))
     nights = []
     for n in sorted(set(google) | set(perf)):
-        nights.append({"night": n, "google": google.get(n), "performance": _round(perf.get(n), 1),
+        nights.append({"night": n, "complete": not sleep_state.is_incomplete(state, n), "google": google.get(n), "performance": _round(perf.get(n), 1),
                        "annotation_ids": by.get(n, [])})
     return {"from": fr, "to": to, "nights": nights, "naps": naps(db, fr, to), "annotations": anns}
 
@@ -362,15 +364,18 @@ def dashboard(db, day=None):
                            "WHERE type='RUNNING' AND date BETWEEN ? AND ? ORDER BY date",
                      (monday.isoformat(), (monday + timedelta(days=6)).isoformat()))
     check = _one(db.h, "SELECT * FROM analysis_daily WHERE night = ?", (ds,))
+    state = sleep_state.for_day(db, d)
+    unfinished = sleep_state.is_incomplete(state, ds)
     warning = None
-    if check and check["flag"] in ("AMBER", "RED"):
+    if not unfinished and check and check["flag"] in ("AMBER", "RED"):
         high = [k[2:] for k, v in check.items() if k.startswith("z_") and v is not None and v > 1.5]
         warning = f"{check['flag']}: signals worse than baseline: {', '.join(high) or 'several'}"
     band = rec["band"] if rec else None
     return {
         "date": ds,
+        "sleep_state": state,
         "recovery": _round(rec),
-        "sleep": {"night": ds, "google": sleep_g, "performance": sleep_p, "naps": naps(db, ds, ds)},
+        "sleep": {"night": ds, "complete": not unfinished if sleep_g or sleep_p or unfinished else None, "google": sleep_g, "performance": sleep_p, "naps": naps(db, ds, ds)},
         "strain": {"today": _round(strain), "target": strain_target(band, checkin.ill_on(db.a, d))},
         "steps": watch_steps["n"] if watch_steps and watch_steps["n"] is not None else (act or {}).get("steps"),
         "google_daily_activity": act,
@@ -382,7 +387,8 @@ def dashboard(db, day=None):
                         "z": {k[2:]: round(v, 2) for k, v in check.items() if k.startswith("z_") and v is not None},
                         "excluded_event": check["excluded_event"]} if check else None,
         "annotations": [a for a in ann.list_(db.a, ds, ds) if a["status"] != "rejected"],
-        "checkin": checkin_card(db, d, check),
+        # half a night's markers say nothing yet, so don't ask about them
+        "checkin": None if unfinished else checkin_card(db, d, check),
     }
 
 
@@ -436,7 +442,18 @@ METRICS = {
     "google_stress": ("h", "takeout_stress_score", "date", "score"),
     "acwr": ("h", "takeout_daily_cardio_load", "date", "acwr"),
     "oxygen_fraction": ("h", "takeout_daily_breathing_quality", "date", "sufficient_oxygen_fraction"),
+    # Healthspan as computed on each day, from all days so far (variant "all")
+    "healthspan_age": ("h", "(SELECT computed_on date, value FROM score_healthspan "
+                            "WHERE variant = 'all' AND metric = 'healthspan_age')", "date", "value"),
+    "pace_of_aging": ("h", "(SELECT computed_on date, value FROM score_healthspan "
+                           "WHERE variant = 'all' AND metric = 'pace_of_aging')", "date", "value"),
 }
+
+
+# Metrics that come from the night: not final while the user is still asleep.
+NIGHT_METRICS = {"recovery", "recovery_composite", "hrv_ms", "rhr", "sleep_performance", "asleep_min", "sleep_min",
+                 "deep_min", "rem_min", "google_hrv_rmssd", "google_deep_rmssd", "nrem_hr", "breathing", "skin_temp",
+                 "spo2", "spo2_min"}
 
 
 def nap_minutes_by_day(db, date_from, date_to):
@@ -470,7 +487,10 @@ def trend(db, metric, date_from=None, date_to=None):
     if vals:
         summary = {"n": len(vals), "mean": round(sum(vals) / len(vals), 2), "min": min(vals), "max": max(vals),
                    "first": vals[0], "last": vals[-1]}
-    return {"metric": metric, "from": fr, "to": to, "points": pts, "summary": summary, "annotations": anns}
+    state = sleep_state.for_day(db, _d(to)) if metric in NIGHT_METRICS else None
+    unfinished = [p["date"] for p in pts if sleep_state.is_incomplete(state, p["date"])]
+    return {"metric": metric, "from": fr, "to": to, "incomplete_nights": unfinished,
+            "note": state["note"] if unfinished else None, "points": pts, "summary": summary, "annotations": anns}
 
 
 # ------------------------------------------------------- explain score ----
@@ -480,6 +500,16 @@ def _config(db):
 
 
 def explain_score(db, day, score):
+    """A score's components; `sleep_state` is added when the night behind it
+    isn't finished in the data yet."""
+    out = _explain_score(db, day, score)
+    if score in ("recovery", "sleep"):
+        state = sleep_state.for_day(db, _d(day))
+        out["sleep_state"] = state if sleep_state.is_incomplete(state, out["date"]) else None
+    return out
+
+
+def _explain_score(db, day, score):
     ds = _d(day).isoformat()
     cfg = _config(db)
     anns = [a for a in ann.list_(db.a, ds, ds) if a["status"] != "rejected"]
@@ -529,4 +559,46 @@ def explain_score(db, day, score):
                 "minutes_counted": r["minutes_counted"], "valid_minutes": r["valid_minutes"],
                 "rhr_used": r["rhr_used"], "hrmax_used": r["hrmax_used"], "partial_day": bool(r["partial"]),
                 "workouts": [{**_round(x), "id": short_id(x["log_id"])} for x in wo], "annotations": anns}
-    raise ValueError("score must be recovery, sleep or strain")
+    if score == "healthspan":
+        return healthspan(db, ds)
+    raise ValueError("score must be recovery, sleep, strain or healthspan")
+
+
+HEALTHSPAN_VARIANTS = {
+    "all": "all watch days so far",
+    "excl_illness": "all days, illness periods left out",
+    "last30": "the last 30 days",
+    "last30_excl_illness": "the last 30 days, illness left out",
+}
+
+
+def healthspan(db, day=None):
+    """Healthspan age as computed on `day` (default: the newest), from the data
+    up to the day before: per variant the age, its difference to the actual
+    age, the pace of aging and each metric's value, guideline and years."""
+    ds = _d(day).isoformat() if day else local_now().date().isoformat()
+    on = _one(db.h, "SELECT max(computed_on) d FROM score_healthspan WHERE computed_on <= ?", (ds,))
+    if not on or not on["d"]:
+        return {"date": ds, "score": "healthspan", "error": "no healthspan score on or before this date"}
+    on = on["d"]
+    variants, actual = {}, None
+    for r in _all(db.h, "SELECT * FROM score_healthspan WHERE computed_on = ? ORDER BY variant, metric", (on,)):
+        v = variants.setdefault(r["variant"], {"window": HEALTHSPAN_VARIANTS.get(r["variant"]), "metrics": []})
+        if r["metric"] == "healthspan_age":
+            actual = float(r["referent"]) if r["referent"] else actual
+            v.update(healthspan_age=round(r["value"], 2), years_vs_actual=round(r["years"], 2), days=r["note"])
+        elif r["metric"] == "pace_of_aging":
+            v["pace_of_aging"] = round(r["value"], 2)
+        else:
+            v["metrics"].append(_round({k: r[k] for k in ("metric", "value", "unit", "referent", "years",
+                                                          "years_adjusted")}))
+    for v in variants.values():  # the biggest levers first
+        v["metrics"].sort(key=lambda m: -(m["years_adjusted"] or 0))
+    main = variants.get("all", {})
+    return {"date": ds, "computed_on": on, "score": "healthspan", "value": main.get("healthspan_age"),
+            "actual_age": actual, "pace_of_aging": main.get("pace_of_aging"),
+            "formula": "Healthspan age = actual age + sum of years per metric; years = 10 ln(mortality hazard ratio "
+                       "vs the guideline referent), VO2 max + RHR and steps + moderate minutes x 0.7 (overlap). "
+                       "Pace of aging = (0.5 + (age_last30 - age_all)) / 0.5, clamped -1..3 (1 = one year per "
+                       "year, below 1 = slower).",
+            "variants": variants}

@@ -225,6 +225,10 @@ CREATE TABLE IF NOT EXISTS sync_log (
     notes TEXT,
     last_date_attempted TEXT
 );
+
+-- last_successful_date runs once per data type each sync; on Turso a scan of
+-- the whole log counts every row as read
+CREATE INDEX IF NOT EXISTS idx_sync_log_type ON sync_log(data_type, status, last_date_attempted);
 """
 
 

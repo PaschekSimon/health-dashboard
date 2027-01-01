@@ -14,6 +14,10 @@ The session cookie is stateless: an expiry time signed with a key made from
 SESSION_SECRET and the password, so changing either one logs every device
 out. /cron/* routes take `Authorization: Bearer CRON_SECRET` instead.
 
+`Authorization: Bearer READ_TOKEN` (optional, off unless it is set) opens the
+app for looking only: Claude uses it to check the live pages. It can't change
+anything, start a sync or read the raw tables under /data.
+
 Failed logins are counted in health.db (Vercel functions share no memory):
 after FAIL_LIMIT failures from one address, or GLOBAL_LIMIT from everyone,
 within FAIL_WINDOW, logins answer 429 until the window has passed. Devices
@@ -35,6 +39,7 @@ FAIL_WINDOW = 15 * 60
 FAIL_LIMIT = 5        # per address
 GLOBAL_LIMIT = 30     # from all addresses together
 FAIL_DELAY = 1.0      # seconds every wrong password waits before its answer
+MIN_READ_TOKEN = 32   # a shorter READ_TOKEN counts as missing (nothing slows down guesses at it)
 MIN_SECRET = 16       # shorter SESSION_SECRET / CRON_SECRET counts as missing
 
 SCHEMA = """
@@ -117,6 +122,16 @@ def cron_allowed(authorization):
     if len(secret) < MIN_SECRET:
         return False
     return same(authorization or "", f"Bearer {secret}")
+
+
+# ----------------------------------------------------------- read token ----
+
+def read_only(authorization):
+    """Whether this Authorization header carries the READ_TOKEN."""
+    want = os.environ.get("READ_TOKEN", "")
+    if mode() != "login" or len(want) < MIN_READ_TOKEN:
+        return False
+    return same(authorization or "", f"Bearer {want}")
 
 
 # -------------------------------------------------------------- throttle ----

@@ -29,6 +29,8 @@ export const INFO: Record<string, [string, string?]> = {
     "85 %+ optimal, 70–84 % sufficient, under 70 % poor."],
   need: ["Sleep need for this night: your personal baseline, plus extra after a high-strain day, plus part of the sleep debt from the last three nights, minus naps.",
     "Sleeping close to it keeps Sleep Performance high; a long run of short nights builds debt that raises it."],
+  asleep: ["The last sync came in the middle of the night, so sleep, Sleep Performance and Recovery cover only the part up to then.",
+    "They fill in with the next sync after you get up. Asleep means: no steps and no rise in heart rate after the recorded sleep."],
   naps: ["Daytime sleep apart from the night: a session Google doesn't mark as your main sleep that starts between 10:00 and 20:00. A nap is not part of any night; it lowers the next night's sleep need by the time you slept.",
     "Short naps are fine. Regular naps of 30–60 minutes or more go along with higher cardiovascular risk in large cohort studies (an association, mostly in older people), so a rising trend is worth noticing."],
   sufficiency: ["Hours asleep as a share of your sleep need, capped at 100 %. 60 % of Sleep Performance.",

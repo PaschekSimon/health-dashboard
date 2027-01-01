@@ -21,8 +21,12 @@ export const Facts = ({ items }: { items: ([ReactNode, ReactNode] | null | false
 
 // ----------------------------------------------------------------- night ----
 
-export function NightField({ title, night, explain, href, full }:
-  { title: string; night: Pick<Night, "google" | "performance"> | null | undefined; explain: Partial<ExplainSleep> | null; href?: string; full?: boolean }) {
+// A night synced mid-sleep (complete: false) says "so far" and isn't held
+// against the need; `since` is when it began, for one Google has nothing on yet.
+export function NightField({ title, night, explain, href, full, since }:
+  { title: string; night: Pick<Night, "google" | "performance"> & { complete?: boolean | null } | null | undefined; explain: Partial<ExplainSleep> | null;
+    href?: string; full?: boolean; since?: string | null }) {
+  const partial = night?.complete === false;
   const g = night?.google, p = night?.performance, hyp = explain?.hypnogram ?? null;
   const asleep = p?.asleep_min ?? g?.total_minutes, need = p?.need_min;
   const cfg = useMemo(() => hyp ? { ...hyp, lane: 50, lanes: LANES, tfmt: (t: Date) => fClock(t), dfmt: fHM } : null, [hyp]);
@@ -30,9 +34,9 @@ export function NightField({ title, night, explain, href, full }:
   const vs = diff == null ? "" : Math.abs(diff) < 3 ? "as much as you needed" : `${fSpan(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than you needed`;
   const body = <>
     <div className="f-head"><h2>{title}</h2>{g?.start_time ? <span>{fClock(g.start_time)} – {fClock(g.end_time)}</span> : null}</div>
-    {asleep == null ? <><div className="figure">–</div><p className="f-line">No sleep recorded.</p></> : <>
+    {asleep == null ? <><div className="figure">–</div><p className="f-line">{partial && since ? <><Hint k="asleep">Asleep</Hint> since about {fClock(since)}.</> : "No sleep recorded."}</p></> : <>
       <div className="figure"><HM min={asleep} /></div>
-      <p className="f-line">asleep{vs ? <>, {vs}</> : null}. <Hint k="sleep_perf">Sleep Performance</Hint> <b>{pct(explain?.value ?? p?.sleep_performance)}</b></p>
+      <p className="f-line">asleep{partial ? <> <Hint k="asleep">so far</Hint>{need != null ? `, of the ${fHM(need)} you need` : ""}</> : vs ? `, ${vs}` : null}. <Hint k="sleep_perf">Sleep Performance</Hint> <b>{pct(explain?.value ?? p?.sleep_performance)}</b></p>
       {cfg ? <Hypnogram id="c-hypno" cfg={cfg} /> : null}
       {full && cfg?.brief.length ? <p className="note">Thin marks: {cfg.brief.length} brief wake-ups.</p> : null}
     </>}

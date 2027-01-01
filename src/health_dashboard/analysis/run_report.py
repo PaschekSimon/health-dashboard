@@ -72,12 +72,26 @@ def durations(samples, end):
     return out
 
 
+def run_distance(ctx, t0, t1):
+    """[(t, metres)] per-second Takeout distance samples in [t0, t1]; read for
+    all runs at once (bl.Ranges), once per Context."""
+    r = ctx.cache.get("run_distance")
+    if r is None:
+        windows = [(w["t_start"], w["t_end"]) for w in bl.watch_workouts(ctx) if w["log_type"] == "RUNNING"]
+        r = ctx.cache["run_distance"] = bl.Ranges(
+            ctx.health, "SELECT t, value/1000.0 FROM takeout_run_samples WHERE metric='pace_distance_mm' "
+            "AND source=? AND t BETWEEN ? AND ?", (ctx.watch,), windows)
+    if r.covers(t0, t1):
+        return r.get(t0, t1)
+    return ctx.health.execute("SELECT t, value/1000.0 FROM takeout_run_samples WHERE metric='pace_distance_mm' "
+                              "AND source=? AND t BETWEEN ? AND ? ORDER BY t", (ctx.watch, t0, t1)).fetchall()
+
+
 def distance_track(ctx, w, t0, t1):
     """[(t, metres so far)] for a run: the Takeout's per-second distance, else
     the TCX track's distance scaled to the workout total (raw GPS runs a few
     % short). Empty if neither exists."""
-    samples = ctx.health.execute("SELECT t, value/1000.0 FROM takeout_run_samples WHERE metric='pace_distance_mm' "
-                                 "AND source=? AND t BETWEEN ? AND ? ORDER BY t", (ctx.watch, t0, t1)).fetchall()
+    samples = run_distance(ctx, t0, t1)
     if samples:
         out, total = [(samples[0][0] - 1, 0.0)], 0.0
         for t, metres in samples:
@@ -140,8 +154,7 @@ def split_cv(ctx, w, t0, t1):
     """CV (%) of the km split paces. Splits are rebuilt from the per-second
     distance samples when they exist, else taken from the workout's splits
     (some runs have none)."""
-    samples = ctx.health.execute("SELECT t, value/1000.0 FROM takeout_run_samples WHERE metric='pace_distance_mm' "
-                                 "AND source=? AND t BETWEEN ? AND ? ORDER BY t", (ctx.watch, t0, t1)).fetchall()
+    samples = run_distance(ctx, t0, t1)
     if samples:
         paces, dist, mark_t, mark_d = [], 0.0, t0, 0.0
         for t, metres in samples:
@@ -160,6 +173,11 @@ def split_cv(ctx, w, t0, t1):
 
 
 def hr_at(ctx, t):
+    """The HR sample nearest to t within 5 s (the earliest on a tie), or None."""
+    r = bl.workout_hr(ctx)
+    if r.covers(t - 5, t + 5):
+        near = r.get(t - 5, t + 5)
+        return min(near, key=lambda s: (abs(s[0] - t), s[0]))[1] if near else None
     row = ctx.health.execute("SELECT bpm, abs(t-?) d FROM hr_samples WHERE source=? AND t BETWEEN ? AND ? "
                              "ORDER BY d LIMIT 1", (t, ctx.watch, t - 5, t + 5)).fetchone()
     return row[0] if row else None
@@ -173,7 +191,7 @@ def add_zone_minutes(row, hr, zones):
 
 def analyse_run(ctx, w, row):
     t0, t1, pauses = run_window(w)
-    zones = bl.hr_zones(ctx.health, w["day"])
+    zones = bl.zones_for(ctx, w["day"])
     hr = durations(bl.hr_series(ctx, t0, t1), t1)
     hr = [(t, b, d) for t, b, d in hr if moving(t, pauses)]
     total = sum(d for _, _, d in hr) or 1
@@ -228,7 +246,7 @@ def analyse_run(ctx, w, row):
 
 
 def run(ctx):
-    health, mcp = ctx.health, ctx.mcp
+    health = ctx.health
     hr_max = bl.current_max_hr(health)
     rows = []
     for w in bl.watch_workouts(ctx):
@@ -236,8 +254,8 @@ def run(ctx):
         local_end = (t1 + w["offset"]) % 86400 / 3600
         row = {"log_id": w["log_id"], "date": w["date"], "type": w["log_type"], "name": w["name"],
                "minutes": (t1 - t0) / 60, "km": w["distance_km"], "end_local_h": local_end,
-               "rest_hr": bl.resting_hr_for(mcp, w["day"]), "max_hr": hr_max,
-               "trimp": bl.banister_trimp(bl.hr_series(ctx, t0, t1), bl.resting_hr_for(mcp, w["day"]), hr_max)}
+               "rest_hr": bl.rest_hr(ctx, w["day"]), "max_hr": hr_max,
+               "trimp": bl.banister_trimp(bl.hr_series(ctx, t0, t1), bl.rest_hr(ctx, w["day"]), hr_max)}
         for k in ("min_light", "min_moderate", "min_vigorous", "min_peak", "first_boundary", "pct_below_first",
                   "pct_below_vigorous", "avg_hr", "climb_m_per_km", "stop_s", "split_cv", "steady", "ef",
                   "decoupling_pct", "hr_end", "hrr60", "hrr120", "hrr_reliable", "notes"):
@@ -248,7 +266,7 @@ def run(ctx):
             hr = durations(bl.hr_series(ctx, t0, t1), t1)
             total = sum(d for _, _, d in hr) or 1
             row["avg_hr"] = sum(b * d for _, b, d in hr) / total
-            add_zone_minutes(row, hr, bl.hr_zones(health, w["day"]))
+            add_zone_minutes(row, hr, bl.zones_for(ctx, w["day"]))
         rows.append(row)
 
     # only new, changed or vanished rows are written (sync_table), not the whole table

@@ -86,7 +86,7 @@ def effect(ctx, nights, condition_nights, key, include_events=False):
 
 
 def run(ctx):
-    health, mcp = ctx.health, ctx.mcp
+    health = ctx.health
     hr_max = bl.current_max_hr(health)
     workouts = bl.watch_workouts(ctx)
     today = ctx.today
@@ -98,12 +98,12 @@ def run(ctx):
     for w in workouts:
         t0, t1, pauses = rr.run_window(w)
         samples = bl.hr_series(ctx, t0, t1)
-        trimp[w["day"]] = trimp.get(w["day"], 0) + bl.banister_trimp(samples, bl.resting_hr_for(mcp, w["day"]), hr_max)
+        trimp[w["day"]] = trimp.get(w["day"], 0) + bl.banister_trimp(samples, bl.rest_hr(ctx, w["day"]), hr_max)
         if (t1 + w["offset"]) % 86400 >= LATE_HOUR * 3600:
             late_days.add(w["day"])
         if w["log_type"] == "WALKING":
             continue  # walks aren't training; they would inflate the easy share
-        zones = bl.hr_zones(health, w["day"])
+        zones = bl.zones_for(ctx, w["day"])
         tot, below1, belowv = easy.get(w["day"], (0, 0, 0))
         for _t, b, d in rr.durations(samples, t1):
             tot += d

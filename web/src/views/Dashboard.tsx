@@ -7,7 +7,7 @@ import { DateNav } from "../components/bits";
 import { Checkin } from "../components/Checkin";
 import { AgeScale, DayHeart, Facts, HS, NightField, RunField, Scale, Signals, StepFacts, hsParts } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { STEP_GOAL, addDays, eventName, fDay, fHM, isEvent, mean, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
+import { STEP_GOAL, addDays, eventName, fClock, fDay, fHM, isEvent, mean, mondayOf, n0, n1, pct, sgn, today } from "../lib/format";
 import type { Ui } from "../ui";
 
 const ZN: Record<string, string> = { rhr: "resting HR", ln_rmssd: "HRV", nrem_hr: "non-REM HR", breathing: "breathing rate",
@@ -63,12 +63,17 @@ function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
     </div>
   ) : null;
 
-  // the headline: Recovery and the hours slept, in one sentence
   const asleep = sp?.asleep_min ?? sg?.total_minutes;
+  // synced mid-sleep: this night's numbers cover only the sleep so far
+  const ss = dash.sleep_state, partial = dash.sleep.complete === false;
+  const soFar = partial && ss ? <Hint k="asleep">{ss.state === "asleep" ? `Still asleep at ${fClock(ss.as_of)}` : "Night not finished"}</Hint> : null;
+
+  // the headline: Recovery and the hours slept, in one sentence
+  const slept = `${fHM(asleep)} of sleep${partial ? " so far" : ""}`;
   const tone = TONE[rec?.band ?? ""];
   const headline = rec?.recovery != null
-    ? <><span className={tone}>{Math.round(rec.recovery)}% recovered</span>{asleep != null ? ` after ${fHM(asleep)} of sleep` : ""}</>
-    : asleep != null ? `${fHM(asleep)} of sleep` : isToday ? "Nothing from last night yet" : "No data for this day";
+    ? <><span className={tone}>{Math.round(rec.recovery)}% recovered</span>{asleep != null ? ` after ${slept}` : ""}</>
+    : asleep != null ? slept : isToday ? "Nothing from last night yet" : "No data for this day";
 
   const s = st?.strain ?? null, whose = isToday ? "today’s" : "the day’s";
   const range = tgt ? `${tgt.low}–${tgt.high}` : "";
@@ -79,13 +84,13 @@ function Dashboard({ d, dash, night, day, run, week, lt, variant }: Props) {
   return (
     <>
       <div className="head answer">
-        <div><h1>{headline}</h1>{rec?.provisional ? <div className="sub" style={{ marginTop: 8 }}>Provisional: baseline still short</div> : null}</div>
+        <div><h1>{headline}</h1>{soFar || rec?.provisional ? <div className="sub" style={{ marginTop: 8 }}>{soFar ?? "Provisional: baseline still short"}</div> : null}</div>
         <DateNav day={d} go={x => { location.hash = `#/dashboard/${x}`; }} onToday={() => { location.hash = "#/dashboard"; }} />
       </div>
       {dash.checkin ? <Checkin key={`${dash.checkin.night}-${dash.checkin.mode}-${dash.checkin.answer?.id ?? ""}`} c={dash.checkin} /> : warn}
 
       <div className="daynight">
-        <NightField title={isToday ? "Last night" : "The night before"} night={dash.sleep} explain={night} href={asleep != null ? `#/sleep/${d}` : "#/sleep"} />
+        <NightField title={!isToday ? "The night before" : partial ? "This night" : "Last night"} night={dash.sleep} since={ss?.asleep_since} explain={night} href={asleep != null ? `#/sleep/${d}` : "#/sleep"} />
         <a className="field day" href={`#/activity/${d}`}>
           <div className="f-head"><h2>{isToday ? "Your day so far" : "The day"}</h2></div>
           <div className="figure">{n1(s)}<small><Hint k="strain">Strain</Hint></small></div>

@@ -86,6 +86,9 @@ Read from the environment on every request (`auth.py`):
   are already logged in keep working.
 - `/cron/*` needs `Authorization: Bearer $CRON_SECRET` (16+ characters)
   instead of the cookie.
+- `Authorization: Bearer $READ_TOKEN` (optional, 32+ characters) instead of the
+  cookie opens the GET routes for looking only: anything that changes something
+  (a sync included) and `/data` answer 403. Claude uses it to check the live app.
 - Without a login: `/session`, `/login`, `/logout` and the web app's files.
   The same rules hold for a path behind Vercel's `/api` prefix.
 
@@ -140,6 +143,17 @@ Actions instead of child processes (`src/health_dashboard/cloud.py`,
   `sync_runs` table: one row may be `running` with a heartbeat (touched at
   every step) under 30 min old. A finished run also closes the rows queued
   before it started (`done by run #N`).
+- With `HEALTH_CLOUD_COPIES=1` (off by default) the steps run on local copies of both databases (`mirror.py`): each
+  statement over the network is a ~0.3 s round trip from the runner to Turso
+  in Frankfurt, which made a sync ~9 minutes. The run downloads both databases
+  as libSQL embedded replicas (~20 s), runs the steps on plain SQLite copies,
+  and after each step sends what it changed in one transaction (a few HTTP
+  requests). Floats go as integers the server turns back into the same double,
+  because Turso parses JSON floats only to within the last digit. If the
+  download fails, the steps run on Turso directly; if a step's writes can't be
+  saved, the run stops there. It is off because each download is a full
+  ~370 MB embedded-replica sync, and Turso's free plan allows 3 GB of syncs a
+  month (the databases are blocked past it).
 - The Actions log is public, so it shows counts only (status, seconds and rows
   written per step). A failed step's output stays in its `output_tail`.
 - Runs are skipped without an error while Turso isn't set up or `health.db`
@@ -219,10 +233,43 @@ your scores and record context. Add it to Claude Desktop's
 
 On Linux the command is `/path/to/repo/.venv/bin/health` with `"args": ["mcp"]`.
 
-Tools: `get_day`, `get_trend`, `list_runs`, `get_run`, `list_annotations`,
+Tools: `get_day`, `get_sleep_state`, `get_trend`, `list_runs`, `get_run`, `list_annotations`,
 `add_annotation` (confirmed only when the user stated the fact), `delete_annotation`,
-`explain_score`, `sync_now`, `get_sync_status`.
+`explain_score` (recovery, sleep, strain, healthspan), `get_healthspan`,
+`sync_now`, `get_sync_status`. The scores themselves are computed by the sync
+(`health scores`); the tools read them. `get_trend` also has `healthspan_age`
+and `pace_of_aging` (one value per day the score was computed).
 
-`get_day`, `get_trend`, `list_runs`, `get_run` and `explain_score` start a sync
+`get_day`, `get_trend`, `list_runs`, `get_run`, `explain_score` and `get_healthspan` start a sync
 job (`reason=open`, origin `mcp`) in the background when the last successful
-one finished over 3 hours ago, so Claude's next answer has fresh data.
+one finished over 3 hours ago, so Claude's next answer has fresh data. If that
+sync came mid-sleep, 30 minutes are enough.
+
+### Asleep at the last sync
+
+A sync at 05:00 brings half a night. `core/sleep_state.py` tells that from a
+short night: at the newest heart rate sample it looks for steps, a raised heart
+rate or hours of data after the recorded sleep. `/status` and `/dashboard`
+(today and yesterday), and so `get_sync_status` and `get_day`, carry the answer
+as `sleep_state`: `state` (asleep/awake/unknown) at `as_of`, `night_complete`, and a `note` in words.
+`sleep.complete`, `incomplete_nights` in `get_trend` and `sleep_state` in
+`explain_score` mark the numbers that cover only part of a night. The app shows
+"Still asleep", and the check-in card and the morning push wait for the full
+night.
+
+### Over HTTPS, for cloud assistants (Meta Muse)
+
+The API also serves the read tools at `/api/mcp` as Streamable HTTP
+(stateless, JSON answers): `get_day`, `get_sleep_state`, `get_trend`, `list_runs`, `get_run`,
+`list_annotations`, `explain_score`, `get_healthspan`, `get_sync_status`. Nothing
+there writes annotations or starts a sync on request.
+
+It needs its own token: set `MCP_TOKEN` (32+ characters, e.g.
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`) in Vercel. Send
+it as `Authorization: Bearer <MCP_TOKEN>`, or, for an app that only takes a URL,
+put it in the address: `https://<app>/api/mcp/<MCP_TOKEN>`. Without `MCP_TOKEN`
+the route answers 404. The token doesn't open the rest of the API, and the app
+password doesn't open the MCP. Change the token to cut an app off.
+
+Whatever the assistant asks goes to its provider with the answers, so this
+sends health data to that company.
