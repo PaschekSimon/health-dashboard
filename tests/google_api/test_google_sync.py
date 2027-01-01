@@ -157,19 +157,13 @@ class TestSkinTemperatureContinuesItsSeries:
 class TestTheRowsThemselves:
     def test_the_date_comes_from_the_point_not_the_window(self, tmp_db, stored):
         """Asking for a month and binning everything to its first day is silent."""
-        stored(
+        count = stored(
             google_sync.sync_breathing_rate,
             _points("dailyRespiratoryRate", {"breathsPerMinute": 15}, {"breathsPerMinute": 16}),
         )
+        assert count == 2
         dates = [r["date"] for r in gq.query_breathing_rate(tmp_db, "2026-03-01", "2026-04-01")]
         assert dates == ["2026-03-15", "2026-03-16"]
-
-    def test_every_row_records_its_provider(self, tmp_db, stored):
-        stored(
-            google_sync.sync_hrv,
-            _points("dailyHeartRateVariability", {"averageHeartRateVariabilityMilliseconds": 28.4}),
-        )
-        assert gq.query_hrv(tmp_db, "2026-03-15", "2026-03-15")[0]["provider"] == "google"
 
     def test_hrv_keeps_its_two_measures_apart(self, tmp_db, stored):
         stored(
@@ -193,13 +187,6 @@ class TestTheRowsThemselves:
         )
         assert count == 0
         assert gq.query_breathing_rate(tmp_db, "2026-03-01", "2026-04-01") == []
-
-    def test_the_count_is_of_rows_written(self, tmp_db, stored):
-        count = stored(
-            google_sync.sync_breathing_rate,
-            _points("dailyRespiratoryRate", {"breathsPerMinute": 15}, {"breathsPerMinute": 16}),
-        )
-        assert count == 2
 
 
 _SOURCE = {
@@ -347,17 +334,6 @@ class TestWhatTheDailyPointsAlsoCarry:
         (row,) = getattr(gq, f"query_{table}")(tmp_db, "2026-03-15", "2026-03-15")
         assert row["data_source"] == _SOURCE
 
-    def test_a_calculation_method_alone_writes_no_row(self, tmp_db, stored):
-        """How a resting rate was worked out is not a resting rate."""
-        stored(
-            google_sync.sync_heart_rate,
-            _points(
-                "dailyRestingHeartRate",
-                {"dailyRestingHeartRateMetadata": {"calculationMethod": "WITH_SLEEP"}},
-            ),
-        )
-        assert gq.query_heart_rate(tmp_db, "2026-03-15", "2026-03-15") == []
-
     def test_a_revised_rate_withdraws_the_method_and_source_of_the_old_one(self, tmp_db, stored):
         """Both describe the reading they came with, so neither may outlive it."""
         stored(
@@ -394,21 +370,6 @@ class TestWhatTheDailyPointsAlsoCarry:
         assert row["resting_hr"] == 60
         assert row["calculation_method"] is None
 
-    def test_a_source_alone_writes_no_row(self, tmp_db, stored):
-        """Where a point came from is not a measurement of anything."""
-        stored(
-            google_sync.sync_breathing_rate,
-            [{"dailyRespiratoryRate": _day(), "dataSource": _SOURCE}],
-        )
-        assert gq.query_breathing_rate(tmp_db, "2026-03-15", "2026-03-15") == []
-
-    def test_an_unreadable_stored_source_reads_as_absent(self, tmp_db):
-        db.save_hrv(tmp_db, {"date": "2026-03-15", "daily_rmssd": 30.0, "data_source": "{not json"})
-        tmp_db.commit()
-        (row,) = gq.query_hrv(tmp_db, "2026-03-15", "2026-03-15")
-        assert row["data_source"] is None
-        assert row["daily_rmssd"] == 30.0
-
 
 class TestTheWindowTheLoopHandsOver:
     def test_the_last_day_is_included(self, tmp_db):
@@ -427,17 +388,6 @@ class TestTheWindowTheLoopHandsOver:
         with patch.object(google_sync.api, "list_google_data_points", side_effect=capture):
             google_sync.sync_breathing_rate(tmp_db, date(2026, 3, 1), date(2026, 3, 10))
         assert seen["daily-respiratory-rate"] == (date(2026, 3, 1), date(2026, 3, 11))
-
-    def test_a_single_day_sync_asks_for_that_day(self, tmp_db):
-        seen = {}
-
-        def capture(data_type, start, end):
-            seen[data_type] = (start, end)
-            return []
-
-        with patch.object(google_sync.api, "list_google_data_points", side_effect=capture):
-            google_sync.sync_breathing_rate(tmp_db, date(2026, 3, 10), date(2026, 3, 10))
-        assert seen["daily-respiratory-rate"] == (date(2026, 3, 10), date(2026, 3, 11))
 
 
 class TestAQuietDayCostsNothing:

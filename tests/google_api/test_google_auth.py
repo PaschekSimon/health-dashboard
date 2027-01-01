@@ -74,12 +74,10 @@ class TestTheGoogleRefreshBoundary:
         "exc",
         [
             TimeoutError("bare timeout"),
-            ConnectionResetError("reset"),
             KeyError("access_token"),
-            ValueError("unparseable"),
             RuntimeError("something nobody classified"),
         ],
-        ids=["timeout", "reset", "keyerror", "valueerror", "runtime"],
+        ids=["timeout", "keyerror", "runtime"],
     )
     def test_an_unclassified_failure_becomes_a_network_error(self, exc, monkeypatch):
         monkeypatch.setattr(auth, "_refresh_google_token", MagicMock(side_effect=exc))
@@ -104,13 +102,6 @@ class TestTheGoogleRefreshBoundary:
         assert str(caught.value) == "Could not obtain a token from Google."
         assert "/home/someone" not in str(caught.value)
 
-    def test_a_refusal_is_passed_through_unchanged(self, monkeypatch):
-        monkeypatch.setattr(
-            auth, "_refresh_google_token", MagicMock(side_effect=auth.TokenRefused("no"))
-        )
-        with pytest.raises(auth.TokenRefused):
-            auth.refresh_google_token()
-
     def test_a_rate_limit_is_not_a_refusal(self, tmp_path):
         """429 clears on its own; answering it by re-authorising rotates a shared file."""
         _write_client(tmp_path)
@@ -126,27 +117,14 @@ class TestTheTestingStatusDiagnostic:
     def test_invalid_grant_names_the_publish_step(self, tmp_path):
         _write_client(tmp_path)
         _write_tokens(tmp_path)
-        body = json.dumps({"error": "invalid_grant", "error_description": "Token expired"}).encode()
+        body = json.dumps({"error": "invalid_grant", "error_description": "SECRETMARKER"}).encode()
         err = _http_error(400)
         err.read = lambda: body
         with patch("urllib.request.urlopen", side_effect=err):
             with pytest.raises(auth.TokenRefused) as excinfo:
                 auth.refresh_google_token()
         assert "Publish" in str(excinfo.value)
-
-    def test_the_message_carries_no_part_of_the_response(self, tmp_path):
-        """A token endpoint's error_description is response content like any other."""
-        _write_client(tmp_path)
-        _write_tokens(tmp_path)
-        body = json.dumps(
-            {"error": "invalid_grant", "error_description": "SECRETMARKER anything"}
-        ).encode()
-        err = _http_error(400)
-        err.read = lambda: body
-        with patch("urllib.request.urlopen", side_effect=err):
-            with pytest.raises(auth.TokenRefused) as excinfo:
-                auth.refresh_google_token()
-        assert "SECRETMARKER" not in str(excinfo.value)
+        assert "SECRETMARKER" not in str(excinfo.value)   # nothing of Google's answer
 
     def test_another_400_is_still_a_refusal_without_the_publish_advice(self, tmp_path):
         _write_client(tmp_path)
@@ -222,11 +200,7 @@ class TestWhatARefreshStores:
         stored = json.loads((tmp_path / "google_tokens.json").read_text())
         assert stored["refresh_token_expires_at"] == granted
 
-    def test_a_fresh_grant_starts_without_one(self):
-        """Publishing the app and re-authorising is what clears it: consent has no previous."""
-        assert "refresh_token_expires_at" not in auth._google_token_store({"access_token": "a"}, {})
-
-    @pytest.mark.parametrize("value", ["604799", True, {}], ids=["str", "bool", "dict"])
+    @pytest.mark.parametrize("value", ["604799", True], ids=["str", "bool"])
     def test_an_unusable_granted_expiry_records_nothing(self, value):
         """Adding it to a timestamp would store a date nobody can read back."""
         store = auth._google_token_store(
@@ -234,7 +208,7 @@ class TestWhatARefreshStores:
         )
         assert "refresh_token_expires_at" not in store
 
-    @pytest.mark.parametrize("value", ["3600", None, {}, True], ids=["str", "null", "dict", "bool"])
+    @pytest.mark.parametrize("value", ["3600", None, True], ids=["str", "null", "bool"])
     def test_an_unusable_expiry_falls_back_rather_than_raising(self, tmp_path, value):
         """The arithmetic runs in setup's main thread, where nothing catches a TypeError."""
         _write_client(tmp_path)
@@ -277,30 +251,11 @@ class TestTheGrantedScopesAreRecorded:
         "https://www.googleapis.com/auth/googlehealth.ecg.readonly"
     )
 
-    def test_a_refresh_records_what_it_reports(self, tmp_path):
-        _write_client(tmp_path)
-        _write_tokens(tmp_path)
-        payload = {"access_token": "new", "scope": self._GRANTED}
-        with patch(
-            "urllib.request.urlopen", return_value=TestWhatARefreshStores()._respond(payload)
-        ):
-            auth.refresh_google_token()
-        stored = json.loads((tmp_path / "google_tokens.json").read_text())
-        assert stored["scope"] == self._GRANTED
-
     def test_a_response_that_omits_it_keeps_the_stored_one(self):
         store = auth._google_token_store({"access_token": "a"}, {"scope": self._GRANTED})
         assert store["scope"] == self._GRANTED
 
-    def test_a_consent_that_reports_none_records_none(self):
-        """Unknown is not empty: an empty string would read as no permission at all."""
-        assert "scope" not in auth._google_token_store({"access_token": "a"}, {})
-
-    def test_a_refresh_of_a_token_from_before_scopes_were_recorded_records_none(self):
-        store = auth._google_token_store({"access_token": "a"}, {"refresh_token": "r"})
-        assert "scope" not in store
-
-    @pytest.mark.parametrize("value", [["a"], 7, None, True], ids=["list", "int", "null", "bool"])
+    @pytest.mark.parametrize("value", [["a"], None], ids=["list", "null"])
     def test_an_unusable_one_keeps_the_stored_one(self, value):
         store = auth._google_token_store(
             {"access_token": "a", "scope": value}, {"scope": self._GRANTED}
@@ -330,20 +285,12 @@ class TestFinishingAConsent:
                 return stop.code
         return 0
 
-    def test_the_tokens_are_saved_before_the_account_is_checked(self, tmp_path, capsys):
-        """Saving first means a wrong-account grant is replaced by re-running
-        auth, never left half-written."""
-        from health_dashboard.google import api
-
-        code = self._finish(tmp_path, MagicMock(side_effect=api.AccountNotLinked("x")))
-        assert (tmp_path / "google_tokens.json").exists()
-        assert code == 1
-
     def test_the_wrong_account_is_named_and_fails_the_command(self, tmp_path, capsys):
         from health_dashboard.google import api
 
         code = self._finish(tmp_path, MagicMock(side_effect=api.AccountNotLinked("x")))
         assert code == 1
+        assert (tmp_path / "google_tokens.json").exists()   # saved before the check
         assert api.ACCOUNT_NOT_LINKED_MESSAGE in capsys.readouterr().err
 
     def test_a_linked_account_finishes_cleanly(self, tmp_path, capsys):

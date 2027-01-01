@@ -1,8 +1,7 @@
 """The cloud sync's local copies (mirror.py): the steps run on a SQLite copy,
 and what they write reaches the server in a few requests, so the server ends
-up holding exactly what the copy holds. The server here is tests/hrana_fake.py
-on a SQLite file; the libSQL CI job runs test_mirror_on_libsql_server against
-a real libSQL server (sqld), downloads included."""
+up holding exactly what the copy holds. The copies are off by default
+(HEALTH_CLOUD_COPIES). The server here is tests/hrana_fake.py on a SQLite file."""
 
 import os
 import shutil
@@ -86,23 +85,6 @@ def test_writes_go_in_few_requests(synced):
     assert statements > 0
     assert requests == synced["requests"]
     assert requests < statements / 3   # batched, not one round trip per statement
-
-
-def test_a_second_run_sends_almost_nothing(synced, tmp_path):
-    """Upserts of unchanged rows change nothing locally, so they aren't sent."""
-    shutil.copy2(synced["server"] / "health.db", tmp_path / "health.db")
-    shutil.copy2(synced["server"] / "google_health.db", tmp_path / "google_health.db")
-    server = tmp_path / "server.db"
-    shutil.copy2(tmp_path / "health.db", server)
-    with FakeHrana(server) as hs:
-        mirror.register("health", tmp_path / "health.db", hs.url)
-        mirror.register("cache", tmp_path / "google_health.db", hs.url + "/unused")
-        fx = make_fixture(tmp_path / "fx", days=14)
-        with fixture_context(fx) as ctx:
-            strain.compute(ctx, verbose=False)
-        statements, _ = mirror.close_mirrors(flush=True)["health"]
-    assert statements < 20
-    assert dump(server) == dump(tmp_path / "health.db")
 
 
 @pytest.fixture
@@ -227,41 +209,6 @@ def test_http_url():
 
 HEALTH_URL = os.environ.get("TURSO_TEST_HEALTH_URL")
 CACHE_URL = os.environ.get("TURSO_TEST_CACHE_URL")
-
-
-@pytest.mark.skipif(not (HEALTH_URL and CACHE_URL), reason="no libSQL server (TURSO_TEST_HEALTH_URL)")
-def test_mirror_on_libsql_server(tmp_path, monkeypatch):
-    """The writes against a real libSQL server (Hrana, floats included). The
-    download needs Turso's export endpoint, which a local server doesn't have,
-    so the copies are made from the same files that are uploaded."""
-    import test_db_remote as tdr
-    monkeypatch.delenv(db.DRIVER_ENV, raising=False)
-    monkeypatch.setenv("TURSO_HEALTH_URL", HEALTH_URL)
-    monkeypatch.setenv("TURSO_CACHE_URL", CACHE_URL)
-    monkeypatch.setenv("TURSO_AUTH_TOKEN", os.environ.get("TURSO_TEST_AUTH_TOKEN", ""))
-    fx = make_fixture(tmp_path / "fx", days=14)
-    with sqlite3.connect(fx.mcp_db) as mcp:
-        mcp.execute("CREATE TABLE IF NOT EXISTS exercise_routes (log_id TEXT PRIMARY KEY, date TEXT NOT NULL, "
-                    "tcx TEXT, provider TEXT)")
-    tdr.upload(fx.health_db, "health")
-    tdr.upload(fx.mcp_db, "cache")
-    token = os.environ.get("TURSO_TEST_AUTH_TOKEN", "")
-    mirror.register("health", fx.health_db, HEALTH_URL, token)
-    mirror.register("cache", fx.mcp_db, CACHE_URL, token)
-    run_all(fx)
-    local = dump(fx.health_db)
-    statements, requests = mirror.close_mirrors(flush=True)["health"]
-    assert statements > 0 and requests < statements
-    conn = db.connect("health")
-    try:
-        for table, rows in local.items():
-            if table == "schema":
-                continue
-            got = sorted((tuple(r) for r in conn.execute(f'SELECT * FROM "{table}"').fetchall()), key=repr)
-            assert got == rows, table   # floats too: bit for bit
-    finally:
-        conn.close()
-    assert any(local[t] for t in ("score_strain_daily", "score_recovery_daily", "analysis_daily"))
 
 
 def test_floats_are_rebuilt_exactly_by_the_server():

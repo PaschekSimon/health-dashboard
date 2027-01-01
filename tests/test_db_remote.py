@@ -16,6 +16,8 @@ import os
 import shutil
 import sqlite3
 import time
+from datetime import datetime
+from datetime import time as clock
 
 import check_api_models as cam  # tests/ is on sys.path (pyproject.toml)
 import pytest
@@ -178,7 +180,7 @@ def test_recompute_writes_almost_nothing(remote):
     assert 0 <= written < 1000
 
 
-def test_cloud_recompute_runs_the_steps_on_the_server(remote):
+def test_cloud_recompute_runs_the_steps_on_the_server(remote, monkeypatch):
     """`health cloud-sync --reason recompute` as the workflow runs it: the
     derived steps' main() in this process against the server, the lock taken
     in sync_runs there, counts only in the output (the Google steps need the
@@ -186,12 +188,12 @@ def test_cloud_recompute_runs_the_steps_on_the_server(remote):
     libSQL server can't serve the download of mirror.py (Turso's export), and
     test_mirror.py covers the copies."""
     from health_dashboard import cloud
+    monkeypatch.setattr("health_dashboard.context.local_now", lambda: datetime.combine(remote[0].today, clock(12)))
     lines = []
     result = cloud.run(reason="recompute", wait=0, out=lines.append, use_mirrors=False)
     assert result["status"] == "ok", result
     assert [s["name"] for s in result["steps"]] == jobs.DERIVED_STEPS
-    # The commands score up to the real today (the fixture froze fx.today), so
-    # the first run may write; a second one on unchanged data (nearly) doesn't.
+    # a second run on unchanged data writes (nearly) nothing
     again = cloud.run(reason="recompute", wait=0, out=lines.append, use_mirrors=False)
     assert again["status"] == "ok" and sum(s["rows_written"] for s in again["steps"]) < 1000, again["steps"]
     conn = jobs.connect()

@@ -55,3 +55,4 @@ personal/
 # written by a local `vercel build`
 /api/pyproject.toml
 /api/uv.lock
+.coverage

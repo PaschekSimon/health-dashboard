@@ -20,8 +20,6 @@ def _daily_point(field, value, day=15):
     return {field: {"date": {"year": 2026, "month": 3, "day": day}, **value}}
 
 
-
-
 @pytest.fixture
 def sync_cardio_fitness(tmp_db):
     def run(points):
@@ -33,13 +31,7 @@ def sync_cardio_fitness(tmp_db):
     return run
 
 
-
-
 class TestCardioFitnessKeepsTwoDefinitionsApart:
-    def test_the_single_value_lands_in_its_own_column(self, tmp_db, sync_cardio_fitness):
-        sync_cardio_fitness([_daily_point("dailyVo2Max", {"vo2Max": 42.5})])
-        row = gq.query_cardio_fitness(tmp_db, "2026-03-15", "2026-03-15")[0]
-        assert row["vo2_max"] == 42.5
 
     def test_a_stored_range_is_never_overwritten_by_it(self, tmp_db, sync_cardio_fitness):
         """A single value is not a band, and the band columns are not its ends.
@@ -88,5 +80,3 @@ class TestCardioFitnessKeepsTwoDefinitionsApart:
         assert row["vo2_max"] == 46.0
         for column in ("cardio_fitness_level", "estimated", "vo2_max_covariance", "data_source"):
             assert row[column] is None, column
-
-

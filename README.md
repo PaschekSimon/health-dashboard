@@ -256,8 +256,10 @@ on a made-up watch history that `tests/fixture_db.py` builds in a temporary fold
 every score on that history is stored in `tests/golden/scores.json`, and any
 change to a number fails the test with a list of what moved. When a change to
 the scores is intended, rewrite the file with `UPDATE_GOLDEN=1 uv run pytest`
-and commit it with the change. GitHub Actions runs ruff and the suite on Linux
-and Windows for every push and pull request.
+and commit it with the change. `uv run pytest -n auto --dist loadfile` runs it on all
+cores. GitHub Actions runs ruff and the suite on Linux for every push and pull
+request that touches the Python code, plus the parts the PC uses on Windows and
+the database tests against a libSQL server.
 
 Against your real data, with the API running:
 

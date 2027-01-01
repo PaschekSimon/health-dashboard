@@ -112,6 +112,8 @@ def test_parameters(conn):
     conn.execute("INSERT INTO t (day, v) VALUES (:day, :v)", {"day": date(2026, 1, 2), "v": 3})
     assert conn.execute("SELECT day FROM t WHERE v = :v AND day != ':v'", {"v": 3}).fetchone() == ("2026-01-02",)
     assert conn.execute("SELECT ?", (datetime(2026, 1, 2, 3, 4, 5),)).fetchone() == ("2026-01-02 03:04:05",)
+    for v in (0.1 + 0.2, 1e-7 / 3, -7.25, 1e300):   # a server's JSON floats lose the last digit (hrana._exact_float)
+        assert conn.execute("SELECT ?", (v,)).fetchone() == (v,)
     assert conn.execute("SELECT ?, ?, ?", (None, b"\x00\x01", True)).fetchone() == (None, b"\x00\x01", 1)
 
 
@@ -202,18 +204,16 @@ def test_idle_server_connection(opener, monkeypatch):
     if opener.driver != "server":
         pytest.skip("only a server drops idle connections")
     idle = float(os.environ.get("TURSO_TEST_IDLE_SECONDS", "15"))
-    c = opener()
+    c, saved = opener(), opener()
     c.execute("CREATE TABLE q (a)")
-    c.commit()
-    assert c.execute("SELECT count(*) FROM q").fetchone() == (0,)
-    time.sleep(idle)
-    assert c.execute("SELECT count(*) FROM q").fetchone() == (0,)
     c.execute("INSERT INTO q VALUES (1)")
     c.commit()
-    time.sleep(idle)
-    c.commit()  # nothing pending: fine
+    assert saved.execute("SELECT count(*) FROM q").fetchone() == (1,)
     c.execute("INSERT INTO q VALUES (2)")
     time.sleep(idle)
+    saved.commit()  # nothing pending: fine
+    assert saved.execute("SELECT count(*) FROM q").fetchone() == (1,)
+    saved.close()
     with pytest.raises(sqlite3.OperationalError, match="idle too long"):
         c.execute("INSERT INTO q VALUES (3)")
     assert c.execute("SELECT a FROM q").fetchall() == [(1,)]

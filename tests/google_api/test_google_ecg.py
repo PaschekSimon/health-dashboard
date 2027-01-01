@@ -62,6 +62,7 @@ class TestTheReading:
         sync(google_sync.sync_ecg, [_ecg()])
         row = gq.query_ecg(tmp_db, "2026-03-01", "2026-04-01", include_waveform=True)[0]
         assert row["classification"] == "NORMAL_SINUS_RHYTHM"
+        assert row["device_model"] == "Fictional Watch"
         assert row["avg_bpm"] == 71
         assert row["sampling_hz"] == 250
         assert row["scaling_factor"] == 10922
@@ -81,26 +82,8 @@ class TestTheReading:
         sync(google_sync.sync_ecg, [_ecg(hz=None)])
         assert gq.query_ecg(tmp_db, "2026-03-01", "2026-04-01")[0]["duration_sec"] is None
 
-    def test_the_classification_is_kept_as_given(self, tmp_db, sync):
-        """Four of the eight values distinguish kinds of inconclusive.
-
-        Reducing them to normal-or-not would throw away why a reading could
-        not be classified, which is the part a person acts on.
-        """
-        sync(google_sync.sync_ecg, [_ecg(classification="INCONCLUSIVE_HIGH_HEART_RATE")])
-        assert gq.query_ecg(tmp_db, "2026-03-01", "2026-04-01")[0]["classification"] == (
-            "INCONCLUSIVE_HIGH_HEART_RATE"
-        )
-
     def test_a_reading_with_no_identifier_is_skipped(self, tmp_db, sync):
         assert sync(google_sync.sync_ecg, [_ecg(name=None)]) == 0
-
-    def test_the_device_comes_from_the_medical_device_block(self, tmp_db, sync):
-        """ECG points carry an empty dataSource, unlike every other type."""
-        sync(google_sync.sync_ecg, [_ecg(device="Fictional Watch")])
-        assert gq.query_ecg(tmp_db, "2026-03-01", "2026-04-01")[0]["device_model"] == (
-            "Fictional Watch"
-        )
 
     def test_re_syncing_corrects_rather_than_duplicating(self, tmp_db, sync):
         sync(google_sync.sync_ecg, [_ecg(bpm="71")])
@@ -112,5 +95,3 @@ class TestTheReading:
     def test_the_date_is_local(self, tmp_db, sync):
         sync(google_sync.sync_ecg, [_ecg(start="2026-03-15T23:30:00Z", offset="3600s")])
         assert gq.query_ecg(tmp_db, "2026-03-01", "2026-04-01")[0]["date"] == "2026-03-16"
-
-

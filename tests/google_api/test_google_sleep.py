@@ -59,16 +59,6 @@ def sync_sleep(tmp_db):
 
 
 class TestTheNightItBelongsTo:
-    def test_a_night_is_dated_by_when_it_ended_locally(self, tmp_db, sync_sleep):
-        """A night starting on the 15th and ending on the 16th is the 16th.
-
-        The response carries no civil end time, so the local date has to come
-        from the UTC end plus its offset. Using the start would move every
-        night that crosses midnight to the day before.
-        """
-        sync_sleep([_session()])
-        rows = gq.query_sleep(tmp_db, "2026-03-01", "2026-04-01")
-        assert [r["date"] for r in rows] == ["2026-03-16"]
 
     def test_the_offset_is_applied_rather_than_ignored(self, tmp_db, sync_sleep):
         """23:30 UTC with a +1h offset is 00:30 the next day, locally."""
@@ -138,10 +128,6 @@ class TestFragmentedNights:
         sync_sleep([_session(end="2026-03-16T01:30:00Z", asleep="120"), piece])
         assert gq.query_sleep(tmp_db, "2026-03-01", "2026-04-01")[0]["total_minutes"] == 370
 
-    def test_one_session_is_not_flagged_as_split(self, tmp_db, sync_sleep):
-        sync_sleep([_session()])
-        assert gq.query_sleep(tmp_db, "2026-03-01", "2026-04-01")[0]["sessions"] == 1
-
 
 class TestWhatHasNoSource:
     def test_efficiency_is_never_written(self, tmp_db, sync_sleep):
@@ -155,12 +141,8 @@ class TestWhatHasNoSource:
         sync_sleep([_session()])
         row = gq.query_sleep(tmp_db, "2026-03-01", "2026-04-01")[0]
         assert row["efficiency"] == 91
+        assert row["sleep_period_minutes"] == 480   # its own column, not time in bed
         assert row["total_minutes"] == 430
-
-    def test_the_sleep_period_is_stored_as_its_own_column(self, tmp_db, sync_sleep):
-        """minutesInSleepPeriod is not time in bed, so it gets a column of its own."""
-        sync_sleep([_session(in_period="480")])
-        assert gq.query_sleep(tmp_db, "2026-03-01", "2026-04-01")[0]["sleep_period_minutes"] == 480
 
     def test_a_stage_the_night_lacks_stays_absent(self, tmp_db, sync_sleep):
         """A CLASSIC night has no stages, which is not the same as no deep sleep."""

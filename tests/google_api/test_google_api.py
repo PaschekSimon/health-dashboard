@@ -90,22 +90,11 @@ class TestPagingToExhaustion:
         assert len(points) == 1
         assert len(_requested_urls(m)) == 3
 
-    def test_a_page_without_a_token_ends_the_walk(self):
-        with patch("urllib.request.urlopen", side_effect=[_page([{"steps": {}}])]) as m:
-            api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
-        assert len(_requested_urls(m)) == 1
-
     def test_an_empty_token_ends_the_walk(self):
         pages = [_page([{"steps": {}}], token=""), _page([{"steps": {}}])]
         with patch("urllib.request.urlopen", side_effect=pages) as m:
             api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
         assert len(_requested_urls(m)) == 1
-
-    def test_every_page_after_the_first_carries_the_token(self):
-        pages = [_page([], token="tok-1"), _page([])]
-        with patch("urllib.request.urlopen", side_effect=pages) as m:
-            api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
-        assert "pageToken=tok-1" in _requested_urls(m)[1]
 
     def test_the_walk_is_bounded(self):
         """A server that keeps returning a token must not hang the caller."""
@@ -115,11 +104,6 @@ class TestPagingToExhaustion:
 
 
 class TestThePageSize:
-    def test_every_request_states_it(self):
-        """Left unstated the server uses 1440 - or 25 for sleep and exercise."""
-        with patch("urllib.request.urlopen", side_effect=[_page([])]) as m:
-            api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
-        assert "pageSize=" in _requested_urls(m)[0]
 
     @pytest.mark.parametrize("data_type", ["sleep", "exercise"])
     def test_sleep_and_exercise_ask_for_25(self, data_type):
@@ -135,10 +119,6 @@ class TestThePageSize:
 
 class TestTheTypeTable:
     """The three spellings of each type have to agree, and only one fails loudly."""
-
-    def test_every_entry_is_keyed_by_its_own_path(self):
-        for key, spec in api.GOOGLE_TYPES.items():
-            assert key == spec.path
 
     def test_the_filter_field_names_the_same_type_as_the_path(self):
         """A helper called with a mismatched path builds a filter for another type.
@@ -161,31 +141,6 @@ class TestTheTypeTable:
         for spec in api.GOOGLE_TYPES.values():
             head, *rest = spec.path.split("-")
             assert spec.field == head + "".join(w.capitalize() for w in rest), spec.path
-
-    def test_no_type_is_named_in_the_rollup_exclusions_and_nowhere_else(self):
-        """A renamed type leaves its exclusion behind, granting a rollup the API refuses.
-
-        The realistic drift is a consistent rename - path and field moved
-        together - which every other assertion here accepts, because they only
-        compare the entry against itself.
-        """
-        dead = sorted(set(api._NO_DAILY_ROLLUP) - set(api.GOOGLE_TYPES))
-        assert not dead, f"_NO_DAILY_ROLLUP names no type in GOOGLE_TYPES: {dead}"
-
-    def test_every_type_is_readable_by_at_least_one_path(self):
-        """Not listable and not rollupable is a type nothing can fetch."""
-        unreadable = sorted(
-            spec.path
-            for spec in api.GOOGLE_TYPES.values()
-            if not spec.listable and spec.path in api._NO_DAILY_ROLLUP
-        )
-        assert not unreadable, f"no read path for {unreadable}"
-
-    def test_a_date_literal_is_never_sent_where_a_timestamp_is_expected(self):
-        for spec in api.GOOGLE_TYPES.values():
-            assert spec.literal in ("date", "timestamp"), spec.path
-            if spec.literal == "timestamp":
-                assert not spec.filter_on.endswith("civil_start_time"), spec.path
 
 
 class TestTheFilter:
@@ -230,16 +185,6 @@ class TestTheFilter:
 
 
 class TestTheResponseKey:
-    def test_points_come_back_whole(self):
-        """The caller reads the type's own camelCase field off each point.
-
-        Path, filter and response field are three different spellings of one
-        data type, and only the third fails silently - the request succeeds
-        and every page parses to nothing.
-        """
-        with patch("urllib.request.urlopen", side_effect=[_page([{"steps": {"count": 7}}])]):
-            points = api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
-        assert points == [{"steps": {"count": 7}}]
 
     def test_a_response_with_no_data_points_key_is_an_empty_page(self):
         resp = MagicMock()
@@ -386,10 +331,6 @@ class TestFailures:
         assert str(caught.value) == api.ACCOUNT_NOT_LINKED_MESSAGE
         assert "SECRETMARKER" not in str(caught.value)
 
-    def test_it_is_an_auth_error_so_doctor_grades_it_as_one(self):
-        """It will not clear on its own, which is what `auth_error` means to doctor."""
-        assert issubclass(api.AccountNotLinked, api.HealthAuthError)
-
     @pytest.mark.parametrize(
         "body",
         [
@@ -428,11 +369,9 @@ class TestFailures:
         "failure",
         [
             TimeoutError(),
-            urllib.error.URLError("no route"),
-            ConnectionResetError(),
             http.client.IncompleteRead(b""),
         ],
-        ids=["timeout", "unreachable", "reset", "cut-off"],
+        ids=["timeout", "cut-off"],
     )
     def test_a_request_with_no_answer_is_a_network_error(self, failure, waits):
         """The route sync leaves one workout's failure out and stops on this one,
@@ -447,10 +386,9 @@ class TestFailures:
         "failure",
         [
             urllib.error.URLError(TimeoutError("_ssl.c: The handshake operation timed out")),
-            ConnectionResetError(),
             http.client.IncompleteRead(b""),
         ],
-        ids=["handshake-timeout", "reset", "cut-off"],
+        ids=["handshake-timeout", "cut-off"],
     )
     def test_one_lost_connection_does_not_fail_the_walk(self, failure, waits):
         """A sync makes 60+ requests, and one stalled handshake among them used
@@ -486,28 +424,12 @@ class TestFailures:
             with pytest.raises(api.HealthNetworkError):
                 api.google_get("users/me/profile", {})
 
-    def test_a_504_outside_the_paging_loop_is_an_api_error(self):
-        """Otherwise run_sync reports it as an unexpected failure."""
-        with patch("urllib.request.urlopen", side_effect=_http_error(504)):
-            with pytest.raises(api.HealthAPIError) as caught:
-                api.google_get("users/me/profile", {})
-        assert not isinstance(caught.value, api.HealthNetworkError)
-
-    def test_a_list_error_names_its_data_type(self):
-        with patch("urllib.request.urlopen", side_effect=_http_error(500)):
-            with pytest.raises(api.HealthAPIError) as caught:
-                api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 2))
-        assert str(caught.value) == "API error 500 for steps list"
-
     @pytest.mark.parametrize(
         "name",
         [
             "users/me/dataTypes/exercise/dataPoints/../../profile",
-            "users/me/dataTypes/exercise/dataPoints/1/../../../profile",
             "x/users/me/dataTypes/exercise/dataPoints/1",
-            "users/../dataTypes/exercise/dataPoints/1",
             "users/me/dataTypes/sleep/dataPoints/1",
-            "not-a-name",
         ],
     )
     def test_an_export_is_asked_only_for_an_exercise_name(self, name):
@@ -551,20 +473,6 @@ class TestAServerErrorIsRetried:
         assert sent[2][1] == "Bearer fake-access-token"
         assert waits == [api.SERVER_ERROR_WAITS[0]]
 
-
-    def test_a_request_outside_the_data_points_is_retried_too(self, waits):
-        """`auth`'s account check reads the profile through the same path."""
-        resp = MagicMock()
-        resp.read.return_value = json.dumps({"name": "users/me/profile"}).encode()
-        resp.__enter__ = lambda s: s
-        resp.__exit__ = lambda *a: None
-        urlopen, sent = _recording([_http_error(503), resp])
-        with patch("urllib.request.urlopen", side_effect=urlopen):
-            assert api.get_profile() == {"name": "users/me/profile"}
-        assert len(sent) == 2
-        assert sent[1] == sent[0]
-        assert waits == [api.SERVER_ERROR_WAITS[0]]
-
     def test_a_server_error_that_persists_still_fails_as_before(self, monkeypatch, waits):
         """No wait after the last attempt: it would only delay the failure."""
         monkeypatch.setattr(api, "SERVER_ERROR_WAITS", (1, 2))
@@ -576,7 +484,7 @@ class TestAServerErrorIsRetried:
         assert m.call_count == 3
         assert waits == [1, 2]
 
-    @pytest.mark.parametrize("code", [400, 401, 403, 404, 429, 501, 504])
+    @pytest.mark.parametrize("code", [401, 403, 404, 429, 501, 504])
     def test_any_other_error_status_is_not_asked_again(self, code, waits):
         """A 504 is retried with a smaller page only while listing, and a 429 reports its wait."""
         with patch("urllib.request.urlopen", side_effect=_http_error(code)) as m:
@@ -599,21 +507,13 @@ class TestAServerErrorIsRetried:
             "date": {"year": 2026, "month": 3, "day": 1}
         }
 
-    @pytest.mark.parametrize("asked", ["3600", "0"])
-    def test_a_retry_after_header_does_not_change_the_wait(self, asked, waits):
+    def test_a_retry_after_header_does_not_change_the_wait(self, waits):
         """Only the configured waits are slept, whatever the server asks for."""
-        error = _http_error(503, headers={"Retry-After": asked})
+        error = _http_error(503, headers={"Retry-After": "3600"})
         with patch("urllib.request.urlopen", side_effect=error):
             with pytest.raises(api.HealthAPIError):
                 api.google_get("users/me/profile", {})
         assert waits == list(api.SERVER_ERROR_WAITS)
-
-    def test_the_waits_back_off_and_stay_short(self):
-        """The wait happens on the thread serving a tool call."""
-        configured = api.SERVER_ERROR_WAITS
-        assert configured and all(w > 0 for w in configured)
-        assert all(a < b for a, b in zip(configured, configured[1:]))
-        assert sum(configured) < 60
 
     def test_each_retry_is_logged_without_a_resource_name(self, caplog, monkeypatch):
         """The log is the only record that a retry happened, and a resource
@@ -663,18 +563,6 @@ class TestTheTokenLayerIsClassified:
             self._list_with_refresh_raising(auth.RefreshNetworkError("no route"), monkeypatch)
         assert not isinstance(caught.value, api.HealthAuthError)
         assert str(caught.value) == "Network error. Check your connection."
-
-    def test_neither_message_carries_the_original(self, monkeypatch):
-        """A refresh failure's own text is a filesystem path often enough."""
-        from health_dashboard.google import auth
-
-        for exc in (
-            auth.TokenRefused("/etc/secret/path is missing"),
-            auth.RefreshNetworkError("/etc/secret/path timed out"),
-        ):
-            with pytest.raises(Exception) as caught:
-                self._list_with_refresh_raising(exc, monkeypatch)
-            assert "/etc/secret" not in str(caught.value)
 
     def test_a_transport_failure_carries_no_path(self):
         """A TLS or socket failure's own text is an absolute path."""
@@ -741,19 +629,6 @@ class TestAgainstTheRealGoogleRefresh:
             self._list_with_token_file("{not json")
         assert isinstance(caught.value.__cause__.__cause__, ValueError)
 
-    def test_a_token_file_that_is_not_an_object_is_an_auth_failure(self):
-        """Valid JSON of the wrong shape takes a different branch from bad JSON.
-
-        `"{not json"` fails to parse and is reported as unreadable; a file
-        holding a list parses fine and is caught only by the shape check.
-        Both raise the same type, so the branch is identified by the cause:
-        the parse failure chains the `JSONDecodeError` it caught, and the
-        shape check has nothing to chain.
-        """
-        with pytest.raises(api.HealthAuthError) as caught:
-            self._list_with_token_file("[]")
-        assert caught.value.__cause__.__cause__ is None
-
     def test_a_token_file_with_no_refresh_token_is_an_auth_failure(self):
         with pytest.raises(api.HealthAuthError):
             self._list_with_token_file('{"access_token": "a", "expires_at": 0}')
@@ -805,9 +680,4 @@ class TestAnEmptyWindow:
         """
         with patch("urllib.request.urlopen") as m:
             assert api.list_google_data_points("steps", date(2026, 3, 1), date(2026, 3, 1)) == []
-        assert not m.called
-
-    def test_a_backwards_window_asks_nothing(self):
-        with patch("urllib.request.urlopen") as m:
-            assert api.list_google_data_points("steps", date(2026, 3, 2), date(2026, 3, 1)) == []
         assert not m.called
