@@ -428,11 +428,12 @@ td b { font-weight: 600; }
 #addev { padding: 20px var(--cp); }
 
 /* ------------------------------------------------------------- run route */
-.map { height: 100%; min-height: 340px; border-radius: var(--r); overflow: hidden; background: light-dark(#dfe2e2, #1b1d1e); isolation: isolate; }
+/* leaflet.css loads after this file (with the first map), so these need more than its one or two classes */
+.map-box .map { height: 100%; min-height: 340px; border-radius: var(--r); overflow: hidden; background: light-dark(#dfe2e2, #1b1d1e); isolation: isolate; }
 .map .leaflet-tile-pane { filter: grayscale(1) contrast(.85) brightness(1.08); }
 @media (prefers-color-scheme: dark) { .map .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(.75) contrast(.9); } }
 .map .route-case { stroke: #fff; } .map .route-line { stroke: #e2470f; }
-.map .leaflet-control-attribution { background: rgba(0, 0, 0, .6); color: #ddd; font-size: 11px; }
+.map-box .map .leaflet-control-attribution { background: rgba(0, 0, 0, .6); color: #ddd; font-size: 11px; }
 .map .leaflet-control-attribution a { color: #fff; }
 .runlead .map .leaflet-control-attribution { margin-right: 18px; }
 .route path { fill: none; stroke: var(--fg); stroke-width: 3; stroke-linejoin: round; }

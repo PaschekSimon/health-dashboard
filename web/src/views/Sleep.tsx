@@ -1,25 +1,25 @@
 // Sleep: Sleep Performance, asleep vs. need, stages and bed times over the
 // range, every night in a table. #/sleep/<wake date> opens one night.
 
-import { useEffect, useMemo } from "react";
-import { get, prefetch } from "../api/client";
+import { useMemo } from "react";
+import { get } from "../api/client";
 import type { ExplainSleep, Nap, Night as NightRow, SleepResponse, TrendResponse } from "../api/types";
-import { Kv, Paged, RangeSeg } from "../components/bits";
+import { Paged, RangeSeg } from "../components/bits";
 import { Chart, ChartBox, Legend } from "../components/Chart";
 import { NightField } from "../components/fields";
 import { Hint } from "../components/Hint";
-import { Icon } from "../components/icons";
-import { addDays, byKey, eventName, fClock, fDay, fHM, fShort, isEvent, mean, n1, pad2, pct, pick, shades, today, xDates } from "../lib/format";
+import { addDays, byKey, fClock, fDay, fHM, fShort, mean, pad2, pct, pick, shades, today, xDates } from "../lib/format";
 import { rangeDates, type Ui } from "../ui";
+import type { Ex } from "./Night";
 
 const clockY = (t: string | null | undefined) => { if (!t) return null; const d = new Date(t); return ((d.getHours() + d.getMinutes() / 60) - 18 + 24) % 24; };
 const fClockY = (v: number) => pad2(Math.round((v + 18) % 24)) + ":00";
 
-type StageKey = "deep_minutes" | "rem_minutes" | "light_minutes" | "wake_minutes";
-const STAGES: [string, StageKey, string][] = [["Deep", "deep_minutes", "var(--st-deep)"], ["REM", "rem_minutes", "var(--st-rem)"],
+export type StageKey = "deep_minutes" | "rem_minutes" | "light_minutes" | "wake_minutes";
+export const STAGES: [string, StageKey, string][] = [["Deep", "deep_minutes", "var(--st-deep)"], ["REM", "rem_minutes", "var(--st-rem)"],
   ["Light", "light_minutes", "var(--st-light)"], ["Awake", "wake_minutes", "var(--st-awake)"]];
 
-const nightPaths = (d: string) => [`/sleep?from=${addDays(d, -30)}&to=${addDays(d, 7)}`, `/explain/sleep?date=${d}`];
+export const nightPaths = (d: string) => [`/sleep?from=${addDays(d, -30)}&to=${addDays(d, 7)}`, `/explain/sleep?date=${d}`];
 
 export async function loadSleep(args: string[], _q: URLSearchParams, ui: Ui) {
   if (args[0]) return loadNight(args[0]);
@@ -117,68 +117,9 @@ function Sleep({ fr, to, sl, gs, e }: { fr: string; to: string; sl: SleepRespons
   );
 }
 
-// ----------------------------------------------------------------- night ----
-// Night detail: the hypnogram first, then Sleep Performance and its parts,
-// then the stages against the 30 nights before.
-
+// The night screen is its own download, fetched together with its data.
 async function loadNight(d: string) {
-  const [sl, e] = await Promise.all([get<SleepResponse>(nightPaths(d)[0]),
+  const [{ Night }, sl, e] = await Promise.all([import("./Night"), get<SleepResponse>(nightPaths(d)[0]),
     get<ExplainSleep>(nightPaths(d)[1]).catch((err: Error): Ex => ({ error: err.message }))]);
   return <Night d={d} sl={sl} e={e} />;
-}
-
-// the explanation, or only its error when the request itself failed
-type Ex = Partial<ExplainSleep> & { error: string | null };
-
-function Night({ d, sl, e }: { d: string; sl: SleepResponse; e: Ex }) {
-  const i = sl.nights.findIndex(r => r.night === d);
-  const r = sl.nights[i], g = r?.google || {} as Partial<NonNullable<NightRow["google"]>>, p = r?.performance || {} as Partial<NonNullable<NightRow["performance"]>>;
-  const ok = !e.error ? e : null, N = ok?.need;
-  const prev = i > 0 ? sl.nights[i - 1].night : (i < 0 ? sl.nights.filter(x => x.night < d).pop()?.night : null);
-  const next = i >= 0 ? sl.nights[i + 1]?.night : sl.nights.find(x => x.night > d)?.night;
-  const before = sl.nights.filter(x => x.night < d && x.google);
-  const avg = (k: StageKey | "total_minutes") => before.length ? mean(before.map(x => x.google![k]).filter(v => v != null)) : null;
-  const inBed = STAGES.reduce((t, [, k]) => t + (g[k] || 0), 0);
-  const asleep = p.asleep_min ?? g.total_minutes;
-  // the night an annotation lands on (alcohol: the night after the evening)
-  const anns = sl.annotations.filter(a => a.status !== "rejected" && isEvent(a) && (a.target === `night:${d}` || (!a.target && (a.excludes_nights || [] as string[]).includes(d))));
-  const go = (n: string | null | undefined) => { if (n) location.hash = `#/sleep/${n}`; };
-  useEffect(() => { prefetch(...[prev, next].filter((n): n is string => !!n).flatMap(nightPaths)); }, [prev, next]);
-  return (
-    <>
-      <a href="#/sleep" className="back"><Icon n="prev" />Back to Sleep</a>
-      <div className="head"><h1>{fDay(d)}</h1>
-        <div className="datenav">
-          <button className="btn" id="prev" aria-label="Previous night" disabled={!prev} onClick={() => go(prev)}><Icon n="prev" /></button>
-          <button className="btn" id="next" aria-label="Next night" disabled={!next} onClick={() => go(next)}><Icon n="next" /></button>
-        </div>
-      </div>
-      <NightField title="The night" night={r} explain={ok} full />
-      {r && !ok?.hypnogram ? <p className="note">No stage data for this night.</p> : null}
-      <section><div className="grid g2"><div className="card"><h3>What made the <Hint k="sleep_perf">score</Hint></h3>{!ok ? <p className="note">{e.error}</p> : (
-        <div className="cols">
-          <div style={{ flex: 1, minWidth: 240 }}><div className="tablewrap"><table><tbody>
-            <tr><th>Part</th><th className="num">Score</th><th className="num">Points</th></tr>
-            {Object.entries(ok.components || {}).map(([k, c]) => (
-              <tr key={k}><td><Hint k={k}>{k[0].toUpperCase() + k.slice(1)}</Hint></td><td className="num">{n1(c.value)}</td><td className="num">{n1(c.contribution)}</td></tr>
-            ))}
-          </tbody></table></div></div>
-        </div>
-      )}</div>
-      <div className="card"><h3>How much you <Hint k="need">needed</Hint></h3>
-        <Kv k="Your baseline">{fHM(N?.baseline_min)}</Kv><Kv k="After strain">{"+" + fHM(N?.from_strain_min)}</Kv>
-        <Kv k="Sleep debt">{"+" + fHM(N?.from_sleep_debt_min)}</Kv><Kv k="Naps">{"−" + fHM(N?.minus_naps_min)}</Kv>
-        <Kv k={<b>Need</b>}><b>{fHM(N?.total_min)}</b></Kv><Kv k={<b>Asleep</b>}><b>{fHM(asleep)}</b></Kv></div>
-      </div></section>
-      <section><h2><Hint k="stages">Stages</Hint></h2><div className="tablewrap"><table><tbody>
-        <tr><th>Stage</th><th className="num">Time</th><th className="num">Share</th><th className="num">Usual</th></tr>
-        {STAGES.map(([n, k, c]) => (
-          <tr key={k}><td><span className="band" style={{ background: c }} />{n}</td><td className="num">{fHM(g[k])}</td>
-            <td className="num">{inBed && g[k] != null ? pct(g[k]! / inBed * 100) : "–"}</td><td className="num">{fHM(avg(k))}</td></tr>
-        ))}
-        <tr><td><b>Asleep</b></td><td className="num"><b>{fHM(asleep)}</b></td><td className="num">{inBed && asleep != null ? pct(asleep / inBed * 100) : "–"}</td><td className="num">{fHM(avg("total_minutes"))}</td></tr>
-      </tbody></table></div><p className="note">Share of the time in bed. Usual is the average of the {before.length} nights before this one.</p></section>
-      {anns.length ? <section><h2>Notes</h2>{anns.map(x => <p key={x.id} className="note">{eventName(x.kind)} ({x.status}): {x.note || ""}</p>)}</section> : null}
-    </>
-  );
 }

@@ -30,10 +30,11 @@ npm run typecheck  # TypeScript only
 ## Layout
 
 ```
-src/main.tsx         entry: fonts, Leaflet, stylesheet, <App>
+src/main.tsx         entry: fonts, stylesheet, <App>
 src/App.tsx          navigation (side rail, bottom bar on a phone), sync, hash router, view swap
-src/views/           one file per tab: a load() that fetches, a component that draws
-src/components/      fields (the coloured answer panels), Chart (wraps charts.js), Hint (hover boxes), Paged table, ...
+src/views/           one file per tab: a load() that fetches, a component that draws;
+                     Workout, Night and History are detail screens, loaded on demand
+src/components/      fields (the coloured answer panels), Chart (wraps charts.js), Route (the map, loads Leaflet on demand), Hint (hover boxes), Paged table, ...
 src/api/             fetch + 2-minute read cache, response types
 src/lib/             formatting, metric explanations, charts.js
 src/sync.ts          the sync indicator and its polling
