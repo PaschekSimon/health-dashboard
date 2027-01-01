@@ -9,6 +9,12 @@ The same code runs on the PC (`health serve`) and on Vercel (Hobby plan):
   `/api` prefix itself (`ApiPrefix` in `app.py`), so the routes are the same as
   on the PC. The function runs in Frankfurt (`fra1`) on Python 3.13
   (`api/.python-version`).
+- **Cold starts**: the first request on a fresh instance loads only its own
+  half: FastAPI and the routes for the web app, or the MCP library for
+  `/api/mcp` (`remote_mcp.py`). Keep `import mcp` and `mcp_server` out of
+  everything `app.py` imports, and FastAPI out of `remote_mcp.py`
+  (`tests/test_vercel.py` checks both). The tables the app needs are created by
+  the sync, not at every start.
 - **Dependencies of the function**: `api/requirements.txt`, not
   `pyproject.toml` (Vercel installs from the function's folder). Keep it in
   step when the API imports a new package. The function leaves out tests,

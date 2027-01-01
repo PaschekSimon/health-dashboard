@@ -15,31 +15,36 @@ assistant can't reach that, so the API also serves the read tools at /mcp
   and the token doesn't open the rest of the API.
 - Stateless with JSON answers, because every Vercel request may land on a
   fresh function: each request gets its own session manager.
+- The MCP library is loaded by the first request with a valid token, not by
+  importing this module: it takes longer to import than the rest of the app,
+  and most cold starts on Vercel are for the web app.
 """
 
 import os
+from functools import lru_cache
 
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from . import auth
-from . import mcp_server as local
-
-try:  # mcp 2.x renamed FastMCP to MCPServer; same API
-    from mcp.server.mcpserver import MCPServer as FastMCP
-except ImportError:  # mcp 1.x
-    from mcp.server.fastmcp import FastMCP
-from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from .hosts import allowed_host, hostname
 
 MIN_TOKEN = 32
-READ_TOOLS = (local.get_day, local.get_sleep_state, local.get_trend, local.list_runs, local.get_run, local.list_annotations,
-              local.explain_score, local.get_healthspan, local.get_sync_status)
+READ_TOOLS = ("get_day", "get_sleep_state", "get_trend", "list_runs", "get_run", "list_annotations",
+              "explain_score", "get_healthspan", "get_sync_status")
 
-server = FastMCP("health-app", instructions=(
-    "Simon's own health data from his Pixel Watch 3 (Google Health), with WHOOP-style scores: Recovery %, "
-    "Sleep Performance, Strain and Healthspan age. Nights are named by the wake-up date. Read only. "
-    + local.SLEEP_HINT))
-for fn in READ_TOOLS:
-    server.add_tool(fn)
+
+@lru_cache(maxsize=1)
+def _server():
+    """The MCP server with the read tools of mcp_server.py."""
+    from . import mcp_server as local
+
+    server = local.FastMCP("health-app", instructions=(
+        "Simon's own health data from his Pixel Watch 3 (Google Health), with WHOOP-style scores: Recovery %, "
+        "Sleep Performance, Strain and Healthspan age. Nights are named by the wake-up date. Read only. "
+        + local.SLEEP_HINT))
+    for name in READ_TOOLS:
+        server.add_tool(getattr(local, name))
+    return server
 
 
 def token():
@@ -63,7 +68,7 @@ def allowed(authorization, path_token):
 
 
 async def app(scope, receive, send):
-    """ASGI app mounted at /mcp in app.py."""
+    """ASGI app for /mcp (McpRoute)."""
     if scope["type"] != "http":
         return
     path_token, rest = _split(scope.get("path", "/"))
@@ -78,6 +83,27 @@ async def app(scope, receive, send):
         return await JSONResponse({"detail": "not found"}, status_code=404)(scope, receive, send)
     # The token stays out of the path the MCP layer sees (and logs).
     scope = dict(scope, path="/", raw_path=b"/")
-    manager = StreamableHTTPSessionManager(app=server._lowlevel_server, json_response=True, stateless=True)
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+    manager = StreamableHTTPSessionManager(app=_server()._lowlevel_server, json_response=True, stateless=True)
     async with manager.run():
         await manager.handle_request(scope, receive, send)
+
+
+class McpRoute:
+    """Sends /mcp and /mcp/<token> (also under /api) to `app` above and
+    everything else to the wrapped app. The Host check holds here too."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope["path"]
+            if path == "/api" or path.startswith("/api/"):
+                path = path[4:] or "/"
+            if path == "/mcp" or path.startswith("/mcp/"):
+                host = hostname(dict(scope.get("headers", [])).get(b"host", b"").decode("latin-1"))
+                if not allowed_host(host):
+                    return await PlainTextResponse("unknown host", status_code=403)(scope, receive, send)
+                return await app(dict(scope, path=path[4:] or "/"), receive, send)
+        await self.app(scope, receive, send)

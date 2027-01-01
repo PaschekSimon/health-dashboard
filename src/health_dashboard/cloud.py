@@ -45,6 +45,7 @@ import time
 import traceback
 
 from . import cli, db, hrana, mirror
+from .core import annotations as ann
 from .core import jobs
 
 POLL = 10        # seconds between tries for the lock
@@ -231,6 +232,7 @@ def run(reason="scheduled", origin="actions", run_id=None, wait=300, allow_empty
         return {"id": run_id, "reason": reason, "status": "skipped", "error": problem, "steps": []}
     conn = jobs.connect()
     try:
+        ann.ensure_schema(conn)  # the Vercel function leaves this to the sync (api/index.py)
         jobs._expire(conn)
         if run_id is not None:
             row = jobs.get_run(conn, run_id)
