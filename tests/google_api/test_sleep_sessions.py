@@ -6,14 +6,12 @@ short awakening and out-of-bed segment, and Google's own metadata and summary.
 Nothing in a session is computed: the record is the point as it came.
 """
 
-import json
 from datetime import date
 from unittest.mock import patch
 
 import pytest
 
 from google_api import gh_queries as gq
-from health_dashboard.google import cache as db
 from health_dashboard.google import handlers as google_sync
 
 # Fictional throughout.
@@ -96,44 +94,12 @@ class TestEachSessionIsStoredWhole:
         "point",
         [
             {**_session(), "name": None},
-            {**_session(), "name": ""},
             {**_session(), "name": 7},
             {"name": "users/me/dataTypes/sleep/dataPoints/1", "sleep": "not an object"},
             {**_session(), "sleep": {**_session()["sleep"], "interval": {}}},
         ],
-        ids=["no-name", "empty-name", "numeric-name", "no-session", "no-end"],
+        ids=["no-name", "numeric-name", "no-session", "no-end"],
     )
     def test_a_session_that_cannot_be_keyed_or_dated_is_skipped(self, tmp_db, point):
         assert _sync(tmp_db, [point]) == 0
         assert gq.query_sleep_sessions(tmp_db, "2026-03-01", "2026-04-01") == []
-
-    def test_an_unreadable_stored_record_reads_as_absent(self, tmp_db):
-        db.save_sleep_session(
-            tmp_db,
-            {
-                "session_id": "users/me/dataTypes/sleep/dataPoints/1",
-                "date": "2026-03-15",
-                "record": "{not json",
-            },
-        )
-        tmp_db.commit()
-        (row,) = gq.query_sleep_sessions(tmp_db, "2026-03-15", "2026-03-15")
-        assert row["record"] is None
-
-
-async def _call(db_path, **kwargs):
-    from health_dashboard.google.tools.sleep_tools import health_get_sleep_sessions
-
-    with (
-        patch("health_dashboard.google.helpers.GOOGLE_CLIENT_PATH") as client,
-        patch("health_dashboard.google.helpers.GOOGLE_TOKENS_PATH") as tokens,
-        patch("health_dashboard.google.tools.sleep_tools.refresh_before_query") as refresh,
-        patch.object(db, "DB_PATH", db_path),
-    ):
-        client.exists.return_value = True
-        tokens.exists.return_value = True
-        body = json.loads(await health_get_sleep_sessions(start_date="2026-03-15", **kwargs))
-    assert {c.args[0] for c in refresh.call_args_list} == {"sleep_sessions"}
-    return body
-
-

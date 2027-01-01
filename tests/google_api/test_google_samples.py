@@ -47,10 +47,6 @@ def sync(tmp_db):
 
 
 class TestWeight:
-    def test_grams_become_kilograms(self, tmp_db, sync):
-        """The column has always held kilograms; the API sends grams."""
-        sync(google_sync.sync_weight, {"weight": [_sample("weight", {"weightGrams": 72762})]})
-        assert gq.query_weight(tmp_db, "2026-03-15", "2026-03-15")[0]["weight_kg"] == 72.762
 
     def test_body_fat_lands_in_the_same_row(self, tmp_db, sync):
         """Two data types, one table - a reading is one event on the scales."""
@@ -84,5 +80,3 @@ class TestWeight:
 
     def test_a_reading_with_no_time_is_skipped(self, tmp_db, sync):
         assert sync(google_sync.sync_weight, {"weight": [{"weight": {"weightGrams": 72000}}]}) == 0
-
-

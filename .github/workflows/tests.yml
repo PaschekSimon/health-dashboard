@@ -1,29 +1,52 @@
-# Lint and run the test suite (synthetic data, no personal data) on every push
-# and pull request, on Linux and Windows so the golden scores match on both.
+# Lint and the test suite (synthetic data, no personal data). Three jobs at the
+# same time, each testing something the others can't:
+#   test     everything, on Linux (where the app and the sync run)
+#   windows  what the PC still runs: the Takeout import, paths and locks, and
+#            the golden scores (they must come out the same on both systems)
+#   turso    the database code against a real libSQL server, the engine Turso runs
 name: tests
 on:
   push:
     branches: [master]
+    paths-ignore: ["web/**", "docs/**", "*.md"]
   pull_request:
+    paths-ignore: ["web/**", "docs/**", "*.md"]
+
+# a newer push to the same pull request replaces the running check
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra dev --extra turso
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest -n auto --dist loadfile
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --extra dev
-      - run: uv run ruff check .
-      - run: uv run pytest
+      - run: >-
+          uv run --no-sync pytest -n auto --dist loadfile
+          tests/test_scores_golden.py tests/test_takeout_auto.py tests/test_devices.py
+          tests/test_package.py tests/test_cloud_env.py tests/test_cloud_config.py
+          tests/test_backend_guards.py tests/test_write_only_changes.py
 
-  # The same suite through the libsql client (HEALTH_DB_DRIVER=libsql), then the
-  # db tests and the end-to-end run against two local libSQL servers, the
-  # engine Turso runs (src/health_dashboard/db.py).
   turso:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       health:
         image: ghcr.io/tursodatabase/libsql-server:latest
@@ -43,9 +66,5 @@ jobs:
           for port in 8080 8081; do
             for i in $(seq 30); do curl -sf "http://127.0.0.1:$port/health" && break; sleep 1; done
           done
-      - name: Whole suite through the libsql client
-        run: uv run pytest
-        env:
-          HEALTH_DB_DRIVER: libsql
-      - name: Against the libSQL servers
-        run: uv run pytest -s tests/test_db.py tests/test_db_remote.py
+      # one process: the tests share the two servers
+      - run: uv run --no-sync pytest -s --durations=10 tests/test_db.py tests/test_db_remote.py

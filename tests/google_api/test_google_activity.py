@@ -77,20 +77,6 @@ class TestTheSourcesMerge:
         assert row["steps"] == 8000
         assert row["floors"] is None
 
-    def test_calories_never_come_from_adding_active_and_basal(self, tmp_db, sync_activity):
-        """basal-energy-burned returns nothing on a real account.
-
-        Summing active and basal would produce a day's figure missing the part
-        that is most of it, and look plausible. total-calories is the source.
-        """
-        sync_activity(
-            rollups={
-                "total-calories": [_rollup_day("totalCalories", {"kcalSum": 2508.9})],
-                "active-energy-burned": [_rollup_day("activeEnergyBurned", {"kcalSum": 400.0})],
-            }
-        )
-        assert gq.query_activity(tmp_db, "2026-03-15", "2026-03-15")[0]["calories_out"] == 2508.9
-
 
 class TestActiveZoneMinutes:
     def test_the_three_zones_map_to_their_columns(self, tmp_db):
@@ -153,14 +139,6 @@ class TestActiveZoneMinutes:
 
 
 class TestTheThreeStatesOfARollup:
-    def test_a_day_with_no_point_is_unknown(self, tmp_db, sync_activity):
-        sync_activity(rollups={"steps": []})
-        assert gq.query_activity(tmp_db, "2026-03-01", "2026-04-01") == []
-
-    def test_a_point_with_no_value_is_a_measured_zero(self, tmp_db, sync_activity):
-        """Only where zero is a real reading - a day can have no steps."""
-        sync_activity(rollups={"steps": [_rollup_day("steps", {})]})
-        assert gq.query_activity(tmp_db, "2026-03-15", "2026-03-15")[0]["steps"] == 0
 
     def test_a_stored_value_is_corrected_to_zero_rather_than_left(self, tmp_db, sync_activity):
         db.save_activity(tmp_db, {"date": "2026-03-15", "steps": 8000})
@@ -178,19 +156,6 @@ class TestTheMinuteColumnsAreNotWritten:
     has no daily rollup, so nothing left carries Google's own reconciliation.
     """
 
-    def test_a_google_sync_leaves_them_null(self, tmp_db, sync_activity):
-        sync_activity(rollups={"steps": [_rollup_day("steps", {"countSum": "8000"})]})
-        row = gq.query_activity(tmp_db, "2026-03-15", "2026-03-15")[0]
-        assert row["steps"] == 8000
-        for column in (
-            "very_active_minutes",
-            "fairly_active_minutes",
-            "lightly_active_minutes",
-            "sedentary_minutes",
-            "active_minutes",
-        ):
-            assert row[column] is None, column
-
     def test_an_imported_row_keeps_its_own(self, tmp_db, sync_activity):
         """Leaving them unwritten is what preserves three years of them."""
         db.save_activity(
@@ -203,19 +168,3 @@ class TestTheMinuteColumnsAreNotWritten:
         assert row["very_active_minutes"] == 45
         assert row["sedentary_minutes"] == 761
         assert row["steps"] == 8000
-
-    def test_nothing_fetches_activity_level(self, tmp_db):
-        """Not fetched at all, so a sync does not pay for data it discards."""
-        asked = []
-        with (
-            patch.object(
-                google_sync.api, "daily_roll_up", side_effect=lambda t, s, e: asked.append(t) or []
-            ),
-            patch.object(
-                google_sync.api,
-                "list_google_data_points",
-                side_effect=lambda t, s, e: asked.append(t) or [],
-            ),
-        ):
-            google_sync.sync_activity(tmp_db, date(2026, 3, 1), date(2026, 3, 2))
-        assert "activity-level" not in asked

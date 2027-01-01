@@ -5,7 +5,6 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
-from test_api import api_data  # noqa: F401  (module fixture: fixture data with scores)
 
 from health_dashboard import app as appmod
 from health_dashboard import push
@@ -37,7 +36,7 @@ def test_subscriptions_and_key(tmp_path):
     assert len(key) == 87 and key == push.public_key(paths)  # 65-byte point, kept in data/push_vapid.pem
 
 
-def test_morning_sends_once_a_day(api_data, monkeypatch):  # noqa: F811
+def test_morning_sends_once_a_day(api_data, monkeypatch):
     with queries.Db() as db:
         night = db.h.execute("SELECT night FROM analysis_daily WHERE flag IN ('AMBER', 'RED') "
                              "ORDER BY night DESC LIMIT 1").fetchone()[0]
@@ -51,13 +50,13 @@ def test_morning_sends_once_a_day(api_data, monkeypatch):  # noqa: F811
     assert len(sent) == 1 and sent[0]["url"] == "/app/#/dashboard"
 
 
-def test_morning_waits_for_last_night(api_data, monkeypatch):  # noqa: F811
+def test_morning_waits_for_last_night(api_data, monkeypatch):
     monkeypatch.setattr(push, "_night_synced", lambda d: False)
     monkeypatch.setattr(push, "_sync_and_wait", lambda paths: {"status": "ok"})
     assert "not synced yet" in push.morning(date(2030, 1, 1))
 
 
-def test_push_routes(api_data):  # noqa: F811
+def test_push_routes(api_data):
     with TestClient(appmod.app) as client:
         assert client.get("/push/key").json()["devices"] == 0
         assert client.post("/push/subscribe", json=SUB).json()["devices"] == 1

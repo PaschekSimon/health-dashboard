@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from test_api import api_data  # noqa: F401  (module fixture: fixture data with scores)
 
 from health_dashboard.core import sleep_state
 
@@ -147,7 +146,7 @@ def test_no_data():
     assert w.hr(at("04:00"), at("05:00"), 60).state(at("05:00"))["state"] == "unknown"
 
 
-def test_every_answer_marks_the_unfinished_night(api_data, monkeypatch):  # noqa: F811
+def test_every_answer_marks_the_unfinished_night(api_data, monkeypatch):
     """On the fixture, cut mid-sleep: day, trend, explain, sleep, push."""
     from health_dashboard import mcp_server, push
     from health_dashboard.core import queries

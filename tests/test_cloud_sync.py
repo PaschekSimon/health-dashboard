@@ -1,14 +1,14 @@
 """The cloud sync (cloud.py, jobs.py in the cloud, github.py): the lock in
 sync_runs, the queued rows the app dispatches, counts-only output, the guards
 that keep runs off an empty database, the morning window and the keepalive
-cron. jobs.cloud() is switched on over a local health.db; the libSQL CI job
-runs the same tests through the libsql client."""
+cron. jobs.cloud() is switched on over a local health.db; test_db_remote.py
+runs the steps on a real libSQL server."""
 
 import json
 import sqlite3
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -330,6 +330,8 @@ def test_real_derived_steps_run_in_process(tmp_path, monkeypatch, capsys):
     in the workflow runs them; nothing they print reaches stdout."""
     from fixture_db import make_fixture
     fx = make_fixture(tmp_path, days=14)
+    # the steps score every day up to today: the fixture's, or this gets slower every day
+    monkeypatch.setattr("health_dashboard.context.local_now", lambda: datetime.combine(fx.today, time(12)))
     with sqlite3.connect(fx.mcp_db) as mcp:  # run_report reads GPS tracks from it
         mcp.execute("CREATE TABLE IF NOT EXISTS exercise_routes (log_id TEXT PRIMARY KEY, date TEXT NOT NULL, "
                     "tcx TEXT, provider TEXT)")

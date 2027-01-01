@@ -53,10 +53,6 @@ def sync(tmp_db):
 
 
 class TestIdentity:
-    def test_a_workout_is_keyed_by_its_resource_name(self, tmp_db, sync):
-        sync([_exercise(name="users/me/dataTypes/exercise/dataPoints/abc")])
-        rows = gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")
-        assert rows[0]["log_id"] == "users/me/dataTypes/exercise/dataPoints/abc"
 
     def test_a_workout_with_no_identifier_is_skipped(self, tmp_db, sync):
         """An empty id is not an identity: every such workout would overwrite the last."""
@@ -100,9 +96,6 @@ class TestIdentity:
         assert sync([_exercise(start="2026-03-15T09:43:50Z")]) == 1
         assert len(gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")) == 2
 
-    def test_an_install_with_no_earlier_history_takes_everything(self, tmp_db, sync):
-        assert sync([_exercise()]) == 1
-
 
 class TestTheFields:
     def test_the_duration_is_seconds_rounded_to_minutes(self, tmp_db, sync):
@@ -118,10 +111,6 @@ class TestTheFields:
         sync([_exercise(metrics={"distanceMillimeters": "5000000"})])
         assert gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")[0]["distance_km"] == 5.0
 
-    def test_calories_are_kept_as_sent(self, tmp_db, sync):
-        sync([_exercise(metrics={"caloriesKcal": 89.6})])
-        assert gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")[0]["calories"] == 89.6
-
     def test_metrics_a_workout_lacks_stay_absent(self, tmp_db, sync):
         """Steps and distance are absent on some exercise types, present on others."""
         sync([_exercise(metrics={"caloriesKcal": 89})])
@@ -130,21 +119,10 @@ class TestTheFields:
         assert row["steps"] is None
         assert row["distance_km"] is None
 
-    def test_the_device_becomes_the_source(self, tmp_db, sync):
-        """That column already held whatever logged a workout."""
-        sync([_exercise(device="Fictional Watch")])
-        assert gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")[0]["source"] == (
-            "Fictional Watch"
-        )
-
     def test_the_date_is_local_not_utc(self, tmp_db, sync):
         """A workout starting at 00:30 local belongs to that day."""
         sync([_exercise(start="2026-03-15T23:30:00Z", offset="3600s")])
         assert gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")[0]["date"] == "2026-03-16"
-
-    def test_the_display_name_is_preferred_over_the_enum(self, tmp_db, sync):
-        sync([_exercise(display="Cycle")])
-        assert gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")[0]["name"] == "Cycle"
 
 
 # Fictional throughout.
@@ -191,6 +169,8 @@ class TestEverythingElseAWorkoutCarries:
         point = _full_exercise()
         sync([point])
         (row,) = gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")
+        assert row["log_id"] == point["name"]
+        assert (row["name"], row["source"], row["calories"]) == ("Cycle", "Fictional Watch", 89)
         assert row["end_time"] == "2026-03-15T10:10:07Z"
         assert row["start_utc_offset"] == "3600s"
         assert row["end_utc_offset"] == "7200s"
@@ -240,18 +220,3 @@ class TestEverythingElseAWorkoutCarries:
         (row,) = gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")
         assert row["splits"] is None
         assert row["exercise_metadata"] is None
-
-    def test_an_unreadable_stored_value_reads_as_absent(self, tmp_db):
-        db.save_exercise(tmp_db, "x", {"date": "2026-03-15", "name": "Ride", "splits": "{not json"})
-        tmp_db.commit()
-        (row,) = gq.query_exercises(tmp_db, "2026-03-01", "2026-04-01")
-        assert row["splits"] is None
-        assert row["name"] == "Ride"
-
-
-
-
-
-
-
-

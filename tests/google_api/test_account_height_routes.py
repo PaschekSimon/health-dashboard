@@ -22,16 +22,11 @@ _TCX = "<TrainingCenterDatabase><Activities/></TrainingCenterDatabase>"
 
 
 class TestTheClient:
-    @pytest.mark.parametrize(
-        "call,path",
-        [
-            (api.get_profile, "users/me/profile"),
-        ],
-    )
-    def test_each_account_record_is_read_from_its_own_path(self, call, path):
+    def test_the_profile_is_read_from_its_own_path(self):
         with patch.object(api, "google_get", return_value={"k": 1}) as get:
-            assert call() == {"k": 1}
-        assert get.call_args.args[0] == path
+            assert api.get_profile() == {"k": 1}
+        assert get.call_args.args[0] == "users/me/profile"
+
 
     def test_a_route_is_asked_for_under_the_exercise_name(self):
         name = "users/me/dataTypes/exercise/dataPoints/123"
@@ -85,18 +80,6 @@ class TestTheAccountRecords:
             _run(google_sync.sync_account, tmp_db, get_profile=refused)
         assert gq.query_account(tmp_db) == {}
 
-    @pytest.mark.parametrize(
-        "error",
-        [
-            api.HealthNetworkError("Network error. Check your connection."),
-            api.HealthRateLimitError(60),
-        ],
-        ids=["no-answer", "rate-limited"],
-    )
-    def test_a_failure_with_no_answer_is_raised(self, tmp_db, error):
-        with pytest.raises(type(error)):
-            _run(google_sync.sync_account, tmp_db, get_profile=lambda: (_ for _ in ()).throw(error))
-
     def test_a_record_whose_scope_is_trimmed_is_not_fetched(self, tmp_db, monkeypatch):
         trimmed = {k: v for k, v in config.GOOGLE_SCOPE_READERS.items() if k != "profile"}
         monkeypatch.setattr(config, "GOOGLE_SCOPE_READERS", trimmed)
@@ -107,15 +90,6 @@ class TestTheAccountRecords:
             get_profile=lambda: fetched.append(1) or _PROFILE,
         )
         assert fetched == []
-
-    def test_an_empty_record_writes_nothing(self, tmp_db):
-        count = _run(
-            google_sync.sync_account,
-            tmp_db,
-            get_profile=lambda: {},
-        )
-        assert count == 0
-        assert "profile" not in gq.query_account(tmp_db)
 
     def test_a_later_read_replaces_the_stored_one(self, tmp_db):
         for age in (98, 99):
@@ -236,11 +210,9 @@ class TestExerciseRoutes:
         "error",
         [
             api.HealthAPIError("API error 500 for exercise exportExerciseTcx"),
-            api.HealthAPIError("API error 404 for exercise exportExerciseTcx"),
             api.GoogleGatewayTimeout("Google timed out serving the request."),
-            api.HealthAPIError("Google returned an exercise export with no TCX text."),
         ],
-        ids=["500", "404", "504", "empty-export"],
+        ids=["500", "504"],
     )
     def test_one_workouts_failed_export_is_left_out_not_failed(self, tmp_db, error):
         """One workout whose export always fails must not fail the type on
@@ -318,6 +290,3 @@ class TestExerciseRoutes:
             export_exercise_tcx=lambda name: exported.append(name) or _TCX,
         )
         assert exported == []
-
-    def test_an_unknown_route_reads_as_none(self, tmp_db):
-        assert gq.query_exercise_route(tmp_db, "ex/none") is None

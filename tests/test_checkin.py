@@ -6,7 +6,6 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from test_api import api_data  # noqa: F401  (module fixture: fixture data with scores)
 
 from health_dashboard import app as appmod
 from health_dashboard.core import annotations as ann
@@ -105,7 +104,7 @@ def test_ill_target_replaces_the_band():
     assert queries.strain_target("green")["high"] == 18.0
 
 
-def test_checkin_through_the_api(api_data, monkeypatch):  # noqa: F811
+def test_checkin_through_the_api(api_data, monkeypatch):
     monkeypatch.setattr(jobs, "start_recompute", lambda **kw: None)
     with queries.Db() as db:
         flagged = db.h.execute("SELECT night FROM analysis_daily WHERE flag IN ('AMBER', 'RED') "

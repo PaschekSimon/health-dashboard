@@ -4,40 +4,11 @@ response model (so the generated TypeScript types know it), and the response
 carries the query's answer unchanged. The checks are the ones
 tests/check_api_models.py runs on your real data."""
 
-import dataclasses
-import shutil
-import sqlite3
 
 import check_api_models as cam  # tests/ is on sys.path (pyproject.toml)
 import pytest
-from conftest import fixture_context, run_scores
 from fastapi.testclient import TestClient
 
-from health_dashboard.analysis import daily_check, run_report, weekly_summary
-
-
-@pytest.fixture(scope="module")
-def api_data(fixture_data, tmp_path_factory):
-    """A data folder with a copy of the fixture, scores and the run/day/week
-    analyses computed, and the backend pointed at it (HEALTH_DATA_DIR)."""
-    tmp = tmp_path_factory.mktemp("api")
-    fx = dataclasses.replace(fixture_data, dir=tmp, health_db=tmp / "health.db", mcp_db=tmp / "mcp.db")
-    shutil.copy2(fixture_data.health_db, fx.health_db)
-    shutil.copy2(fixture_data.mcp_db, fx.mcp_db)
-    (tmp / "settings.json").write_text(f'{{"watch": "{fx.watch}", "watch_start": "{fx.start}"}}',
-                                       encoding="utf-8")
-    with sqlite3.connect(fx.mcp_db) as mcp:  # the MCP cache always has it; run_report reads GPS tracks from it
-        mcp.execute("CREATE TABLE IF NOT EXISTS exercise_routes (log_id TEXT PRIMARY KEY, date TEXT NOT NULL, "
-                    "tcx TEXT, provider TEXT)")
-    run_scores(fx)
-    with fixture_context(fx) as ctx:
-        daily_check.run(ctx)
-        run_report.run(ctx)
-        weekly_summary.run(ctx)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setenv("HEALTH_DATA_DIR", str(tmp))
-        mp.setenv("GOOGLE_HEALTH_MCP_DB_PATH", str(fx.mcp_db))
-        yield fx
 
 
 def test_every_get_route_matches_its_model(api_data):

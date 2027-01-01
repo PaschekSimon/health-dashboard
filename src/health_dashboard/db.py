@@ -20,8 +20,8 @@ quarter of the libsql client's time per statement); HEALTH_DB_CLIENT=libsql
 uses the libsql package's client instead.
 
 HEALTH_DB_DRIVER=libsql opens the local files through the libsql client and the
-same wrapper. It exists so the test suite can run every query through the
-wrapper without a server (see .github/workflows/tests.yml).
+same wrapper. It exists so tests/test_db.py can test the wrapper without a
+server.
 
 What the wrapper adds on top of libsql (0.1.x):
   * `row_factory = sqlite3.Row`, iterable cursors, `with conn:` (commit or
