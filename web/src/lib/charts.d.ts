@@ -48,6 +48,7 @@ export interface HypnogramConfig {
   end: string;
   stages: { start: string; end: string; stage: string }[];
   brief: { start: string; end: string }[];
+  lane?: number;
   lanes: [string, string, string][];
   tfmt: (t: Date) => string;
   dfmt: (minutes: number) => string;

@@ -130,7 +130,7 @@ export function Checkin({ c }: { c: CheckinCard }) {
             {c.reasons.map(r => (
               <button key={r.key} className={"chip" + (picked.includes(r.key) ? " on" : "")} onClick={() => toggle(r.key)}
                 aria-pressed={picked.includes(r.key)}>
-                <Hint text={r.why}>{r.label}</Hint>
+                <Hint text={r.why} delay={700}>{r.label}</Hint>
               </button>
             ))}
           </div>

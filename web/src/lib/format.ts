@@ -43,7 +43,7 @@ export const PACED = new Set(["RUNNING", "WALKING", "HIKING"]);
 export const n0 = (v: N) => v == null ? "–" : Math.round(v).toLocaleString("en-GB");
 export const n1 = (v: N) => v == null ? "–" : (+v).toFixed(1);
 export const n2 = (v: N) => v == null ? "–" : (+v).toFixed(2);
-export const sgn = (v: N, d = 2) => v == null ? "–" : (v > 0 ? "+" : "") + (+v).toFixed(d);
+export const sgn = (v: N, d = 2) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(+v).toFixed(d);
 export const pct = (v: N) => v == null ? "–" : Math.round(v) + "%";
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -107,6 +107,7 @@ export function fitY(vals: N[], week: boolean): { min: number; max: number; tick
 export interface Shade { from: string; to: string; label: string }
 
 // check-ins are annotations too, but answers, not events: kept off charts and event lists
+export const eventName = (k: string) => k.replace(/_/g, " ").replace(" env", " environment");
 export const isEvent = (a: { kind: string }) => a.kind !== "checkin";
 
 export function shades(annotations: Annotation[] | undefined): Shade[] {
@@ -114,9 +115,18 @@ export function shades(annotations: Annotation[] | undefined): Shade[] {
     let from = a.start.slice(0, 10), to = (a.end || a.start).slice(0, 10);
     if (a.target && /^(night|day):/.test(a.target)) from = to = a.target.split(":")[1].slice(0, 10);
     else if (a.excludes_nights) [from, to] = a.excludes_nights;  // alcohol without target: the night after
-    return { from, to, label: `${a.kind}${a.note ? ": " + a.note : ""}` };
+    return { from, to, label: `${eventName(a.kind)}${a.note ? ": " + a.note : ""}` };
   });
 }
 
 export const COLORS: Record<string, string> = { green: "var(--green)", yellow: "var(--yellow)", red: "var(--red)" };
 export const STEP_GOAL = 8000;
+
+// sleep stages, top lane to bottom
+export const LANES: [string, string, string][] = [["awake", "Awake", "var(--st-awake)"], ["rem", "REM", "var(--st-rem)"],
+  ["light", "Light", "var(--st-light)"], ["deep", "Deep", "var(--st-deep)"]];
+
+export const daysAgo = (d: string) => {
+  const n = Math.round((D(today()).getTime() - D(d).getTime()) / 86400000);
+  return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`;
+};

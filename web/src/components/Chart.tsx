@@ -4,7 +4,7 @@
 // so build configs with useMemo where a view re-renders for other reasons.
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { chart, hypnogram, route, type ChartConfig, type HypnogramConfig } from "../lib/charts.js";
+import { chart, hypnogram, type ChartConfig, type HypnogramConfig } from "../lib/charts.js";
 
 type Drawn = HTMLDivElement & { _ro?: ResizeObserver };
 
@@ -32,19 +32,6 @@ export function Hypnogram({ id, cfg }: { id?: string; cfg: HypnogramConfig }) {
     return () => reset(el);
   }, [cfg]);
   return <div id={id} ref={ref} />;
-}
-
-// Leaflet keeps state on its container, so each route gets a fresh one.
-// pts: [lat, lon] pairs
-export function Route({ pts }: { pts: number[][] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = document.createElement("div");
-    ref.current!.appendChild(box);
-    route(box, pts as [number, number][]);
-    return () => box.remove();
-  }, [pts]);
-  return <div id="c-route" ref={ref} />;
 }
 
 export function Legend({ items }: { items: [string, string][] }) {

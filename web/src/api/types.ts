@@ -42,6 +42,7 @@ export type DayDetail = S["DayDetail"];
 export type TrainingResponse = S["Training"];
 
 export type LongtermResponse = S["LongTerm"];
+export type HealthspanRow = S["HealthspanRow"];
 export type Ecg = S["Ecg"];
 
 export type AnnotationResult = S["AnnotationChange"];
